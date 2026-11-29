@@ -48,8 +48,11 @@ final class PostConversionLeg
         ?string $subId3 = null,
         array $metadata = [],
         ?CarbonImmutable $occurredAt = null,
+        ?string $country = null,
+        ?string $channel = null,
+        ?string $device = null,
     ): NetworkConversionLeg {
-        $idempotencyKey = $this->idempotencyKey($linkId, $couponId, $externalReference, $eventType);
+        $idempotencyKey = $this->idempotencyKey($linkId, $couponId, $offerId, $externalReference, $eventType);
 
         $existing = $this->findByIdempotencyKey($idempotencyKey);
 
@@ -64,7 +67,7 @@ final class PostConversionLeg
         $site = $this->sites->findByIdUnscoped($siteId ?? $offer?->siteId ?? '');
 
         if ($offer instanceof OfferRecord) {
-            $this->assertRestrictions($offer, $revenueMinor, $currency, $occurredAt);
+            $this->assertRestrictions($offer, $revenueMinor, $currency, $country, $channel, $device);
         }
 
         $pricingCurrency = $this->pricingCurrency($offer, $site?->budgetCurrency);
@@ -159,11 +162,11 @@ final class PostConversionLeg
             ->first();
     }
 
-    private function idempotencyKey(?string $linkId, ?string $couponId, string $externalReference, string $eventType): string
+    private function idempotencyKey(?string $linkId, ?string $couponId, string $offerId, string $externalReference, string $eventType): string
     {
         $prefix = $linkId !== null && $linkId !== ''
             ? 'leg:link:' . $linkId
-            : 'leg:coupon:' . (string) $couponId;
+            : ($couponId !== null && $couponId !== '' ? 'leg:coupon:' . $couponId : 'leg:offer:' . $offerId);
 
         return $prefix . ':' . $externalReference . ':' . $eventType;
     }
@@ -172,9 +175,14 @@ final class PostConversionLeg
         OfferRecord $offer,
         int $revenueMinor,
         ?string $currency,
-        CarbonImmutable $occurredAt,
+        ?string $country,
+        ?string $channel,
+        ?string $device,
     ): void {
         $reason = $this->catalog->evaluateRestrictions($offer, new RestrictionContext(
+            country: $country,
+            channel: $channel,
+            device: $device,
             orderMinor: max(0, $revenueMinor),
             currency: $currency,
         ));

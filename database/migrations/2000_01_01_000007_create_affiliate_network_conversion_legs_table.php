@@ -23,6 +23,8 @@ return new class extends Migration
             $table->string('link_code', 64)->nullable();
             $table->string('idempotency_key', 191)->unique();
             $table->foreignUuid('parent_leg_id')->nullable()->index();
+            $table->unsignedInteger('adjustment_sequence')->nullable();
+            $table->unique(['parent_leg_id', 'adjustment_sequence'], 'network_leg_adjustment_sequence_unique');
 
             $table->bigInteger('revenue_minor')->default(0);
             $table->string('revenue_currency', 3)->nullable();

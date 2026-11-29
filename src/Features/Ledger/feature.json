@@ -10,6 +10,7 @@
       "AIArmada\\AffiliateNetwork\\Features\\Ledger\\Actions\\LockMaturedLegs",
       "AIArmada\\AffiliateNetwork\\Features\\Ledger\\Actions\\ReverseConversionLeg",
       "AIArmada\\AffiliateNetwork\\Features\\Ledger\\Actions\\AdjustConversionLeg",
+      "AIArmada\\AffiliateNetwork\\Features\\Ledger\\Actions\\PropagateLedgerAdjustment",
       "AIArmada\\AffiliateNetwork\\Features\\Ledger\\Actions\\FulfillConversionLeg",
       "AIArmada\\AffiliateNetwork\\Features\\Ledger\\Actions\\GenerateMerchantStatement",
       "AIArmada\\AffiliateNetwork\\Features\\Ledger\\Actions\\VoidMerchantStatement",

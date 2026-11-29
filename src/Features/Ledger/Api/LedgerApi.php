@@ -18,6 +18,8 @@ interface LedgerApi
         ?string $couponCode,
         string $externalReference,
         string $eventType = 'purchase',
+        ?string $siteId = null,
+        ?string $offerId = null,
     ): ?NetworkLegSnapshot;
 
     /**

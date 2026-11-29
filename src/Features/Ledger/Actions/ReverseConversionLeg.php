@@ -11,6 +11,7 @@ use AIArmada\AffiliateNetwork\Events\ConversionReversed;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
+use AIArmada\AffiliateNetwork\Platform\LedgerSourceRef;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -59,8 +60,26 @@ final class ReverseConversionLeg
                 return [$companion, $locked];
             }
 
+            if ($locked->parent_leg_id !== null) {
+                throw new InvalidArgumentException('Reverse the original conversion, not its adjustment.');
+            }
+
             if (in_array($locked->status, [LegStatus::Provisional, LegStatus::Superseded], true)) {
                 throw new InvalidArgumentException('Only pending or posted conversions can be reversed.');
+            }
+
+            $adjustments = NetworkConversionLeg::query()->withoutGlobalScopes()
+                ->where('parent_leg_id', $locked->getKey())
+                ->whereIn('status', [LegStatus::Pending, LegStatus::Posted])
+                ->lockForUpdate()->get();
+
+            $netRevenue = (int) $locked->revenue_minor + (int) $adjustments->sum('revenue_minor');
+            $netCommission = (int) $locked->commission_minor + (int) $adjustments->sum('commission_minor');
+            $netFee = (int) $locked->fee_minor + (int) $adjustments->sum('fee_minor');
+            $netPayout = $netCommission - $netFee;
+
+            foreach ($adjustments as $adjustment) {
+                $adjustment->forceFill(['status' => LegStatus::Reversed])->save();
             }
 
             $locked->forceFill(['status' => LegStatus::Reversed])->save();
@@ -75,11 +94,11 @@ final class ReverseConversionLeg
                 'parent_leg_id' => $locked->getKey(),
                 'revenue_minor' => 0,
                 'revenue_currency' => $locked->revenue_currency,
-                'commission_minor' => -1 * (int) $locked->commission_minor,
+                'commission_minor' => -$netCommission,
                 'commission_currency' => $locked->commission_currency,
-                'fee_minor' => -1 * (int) $locked->fee_minor,
+                'fee_minor' => -$netFee,
                 'fee_bp' => $locked->fee_bp,
-                'payout_minor' => -1 * (int) $locked->payout_minor,
+                'payout_minor' => -$netPayout,
                 'tier_rate_bp' => $locked->tier_rate_bp,
                 'tier_min_volume_minor' => $locked->tier_min_volume_minor,
                 'external_reference' => $locked->external_reference,
@@ -94,13 +113,13 @@ final class ReverseConversionLeg
             ]);
 
             if ($locked->link_id !== null) {
-                $this->attribution->recordLinkCounters((string) $locked->link_id, -1 * (int) $locked->revenue_minor, -1);
+                $this->attribution->recordLinkCounters((string) $locked->link_id, -$netRevenue, -1);
             }
 
             $site = $locked->site_id === null ? null : $this->sites->findByIdUnscoped((string) $locked->site_id);
 
-            if ($site !== null && $site->prepaidBalanceMinor !== null && (int) $locked->commission_minor > 0) {
-                $this->sites->adjustPrepaidBalance((string) $site->id, (int) $locked->commission_minor);
+            if ($site !== null && $site->prepaidBalanceMinor !== null && $netCommission > 0) {
+                $this->sites->adjustPrepaidBalance((string) $site->id, $netCommission);
             }
 
             $this->voidLedgerPosting($locked, $reason);
@@ -123,10 +142,12 @@ final class ReverseConversionLeg
 
     private function voidLedgerPosting(NetworkConversionLeg $leg, string $reason): void
     {
-        if ($this->ledger === null || $leg->link_id === null) {
+        if ($this->ledger === null) {
             return;
         }
 
-        $this->ledger->voidPosting((string) $leg->link_id, (string) $leg->external_reference, $reason);
+        $sourceRef = LedgerSourceRef::forLeg($leg->link_id, $leg->coupon_code, (string) $leg->offer_id, $leg->site_id);
+
+        $this->ledger->voidPosting($sourceRef, (string) $leg->external_reference, $reason, (string) $leg->event_type);
     }
 }

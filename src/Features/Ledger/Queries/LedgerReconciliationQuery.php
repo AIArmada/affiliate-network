@@ -209,17 +209,22 @@ final class LedgerReconciliationQuery
         foreach ($rows as $row) {
             $currency = mb_strtoupper((string) ($row['commission_currency'] ?? ''));
             $byCurrency[$currency] ??= ['conversions' => 0, 'commission_minor' => 0];
-            $byCurrency[$currency]['conversions']++;
+            if ($row['conversion_type'] === 'external') {
+                $byCurrency[$currency]['conversions']++;
+            }
             $byCurrency[$currency]['commission_minor'] += (int) ($row['commission_minor'] ?? 0);
         }
 
         $posted = $legs->where('status', LegStatus::Posted)->whereNull('parent_leg_id');
+        $payable = $legs->where('status', LegStatus::Posted)->filter(static fn (NetworkConversionLeg $leg): bool => $leg->parent_leg_id === null || $leg->adjustment_sequence !== null);
         $payoutByCurrency = [];
 
-        foreach ($posted as $leg) {
+        foreach ($payable as $leg) {
             $currency = mb_strtoupper((string) $leg->commission_currency);
             $payoutByCurrency[$currency] ??= ['conversions' => 0, 'commission_minor' => 0];
-            $payoutByCurrency[$currency]['conversions']++;
+            if ($leg->parent_leg_id === null) {
+                $payoutByCurrency[$currency]['conversions']++;
+            }
             $payoutByCurrency[$currency]['commission_minor'] += (int) $leg->payout_minor;
         }
 
@@ -247,7 +252,7 @@ final class LedgerReconciliationQuery
             $postings = $this->ledger->postingsForExternalReference((string) $leg->external_reference);
             $origins = array_unique(array_map(
                 static fn (array $row): string => (string) ($row['origin'] ?? '') . '|' . (string) ($row['source_ref'] ?? ''),
-                $postings,
+                array_filter($postings, static fn (array $row): bool => $row['event_type'] === $leg->event_type),
             ));
 
             if (count($origins) > 1) {

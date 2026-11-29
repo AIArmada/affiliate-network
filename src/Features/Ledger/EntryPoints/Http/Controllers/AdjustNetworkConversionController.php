@@ -45,7 +45,7 @@ final class AdjustNetworkConversionController extends Controller
             'external_reference' => ['required', 'string', 'max:120'],
             'event_type' => ['nullable', 'string', 'max:64'],
             'adjustment_reference' => ['required', 'string', 'max:120'],
-            'delta_revenue_minor' => ['required_without:new_revenue_minor', 'nullable', 'integer'],
+            'delta_revenue_minor' => ['required_without:new_revenue_minor', 'prohibits:new_revenue_minor', 'nullable', 'integer'],
             'new_revenue_minor' => ['required_without:delta_revenue_minor', 'nullable', 'integer', 'min:0'],
             'reason' => ['nullable', 'string', 'max:120'],
         ]);
@@ -79,15 +79,14 @@ final class AdjustNetworkConversionController extends Controller
         $linkId = $link instanceof OfferLinkRecord ? $link->id : null;
         $resolvedCouponCode = $coupon instanceof OfferCouponRecord ? $coupon->code : null;
 
-        $leg = $ledger->findLegByLinkOrCouponUnscoped($linkId, $resolvedCouponCode, $validated['external_reference'], $eventType);
+        $leg = $ledger->findLegByLinkOrCouponUnscoped($linkId, $resolvedCouponCode, $validated['external_reference'], $eventType, $site->id);
 
         if ($leg === null) {
             return response()->json(['message' => 'Conversion not found.'], 404);
         }
 
-        $delta = isset($validated['delta_revenue_minor'])
-            ? (int) $validated['delta_revenue_minor']
-            : (int) $validated['new_revenue_minor'] - $leg->revenueMinor;
+        $delta = isset($validated['delta_revenue_minor']) ? (int) $validated['delta_revenue_minor'] : null;
+        $newRevenue = isset($validated['new_revenue_minor']) ? (int) $validated['new_revenue_minor'] : null;
 
         $reason = is_string($validated['reason'] ?? null) && $validated['reason'] !== ''
             ? $validated['reason']
@@ -99,6 +98,7 @@ final class AdjustNetworkConversionController extends Controller
                 $validated['adjustment_reference'],
                 $delta,
                 $reason,
+                $newRevenue,
             );
         } catch (InvalidArgumentException $exception) {
             return response()->json(['message' => $exception->getMessage()], 422);

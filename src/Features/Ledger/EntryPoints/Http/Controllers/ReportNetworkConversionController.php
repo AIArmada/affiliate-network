@@ -109,6 +109,12 @@ final class ReportNetworkConversionController extends Controller
             return response()->json(['message' => 'Conversion target not resolvable.'], 404);
         }
 
+        $offer = $catalog->findOfferUnscoped($offerId);
+
+        if ($offer === null || $offer->siteId !== $site->id) {
+            return response()->json(['message' => 'Offer not found.'], 404);
+        }
+
         if (! $catalog->wasOfferActiveAt($offerId, $networkClickedAt)) {
             return response()->json(['message' => 'Offer was not active at the click time.'], 410);
         }
@@ -154,6 +160,9 @@ final class ReportNetworkConversionController extends Controller
                 subId3: $validated['sub_id_3'] ?? null,
                 metadata: $this->decisionMetadata($engineTouchAt, $networkClickedAt),
                 couponId: $coupon instanceof OfferCouponRecord ? $coupon->id : null,
+                country: $validated['country'] ?? null,
+                channel: $validated['channel'] ?? null,
+                device: $validated['device'] ?? null,
             );
         } catch (AffiliateProfileRequired $exception) {
             return response()->json([

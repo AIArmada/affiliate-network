@@ -31,6 +31,7 @@ final class AffiliatesLedgerDriver implements NetworkLedger
             currency: $draft->currency,
             externalReference: $draft->externalReference,
             commissionMinor: $draft->commissionMinor,
+            eventType: $draft->eventType,
             affiliateEmail: $this->identities->find($draft->affiliateId)?->email,
             metadata: array_merge($draft->metadata, [
                 'offer_id' => $draft->offerId,
@@ -42,16 +43,30 @@ final class AffiliatesLedgerDriver implements NetworkLedger
         return $posted === null ? null : self::toNetworkPosted($posted);
     }
 
-    public function findPosted(string $linkId, string $externalReference): ?NetworkPostedConversion
+    public function findPosted(string $linkId, string $externalReference, string $eventType = 'purchase'): ?NetworkPostedConversion
     {
-        $posted = $this->merchants->findPosting(self::SOURCE, $linkId, $externalReference);
+        $posted = $this->merchants->findPosting(self::SOURCE, $linkId, $externalReference, $eventType);
 
         return $posted === null ? null : self::toNetworkPosted($posted);
     }
 
-    public function voidPosting(string $linkId, string $externalReference, string $reason): ?NetworkPostedConversion
+    public function voidPosting(string $linkId, string $externalReference, string $reason, string $eventType = 'purchase'): ?NetworkPostedConversion
     {
-        $posted = $this->merchants->voidPosted(self::SOURCE, $linkId, $externalReference, $reason);
+        $posted = $this->merchants->voidPosted(self::SOURCE, $linkId, $externalReference, $reason, $eventType);
+
+        return $posted === null ? null : self::toNetworkPosted($posted);
+    }
+
+    public function adjustPosting(
+        string $sourceRef,
+        string $externalReference,
+        string $adjustmentReference,
+        int $deltaRevenueMinor,
+        int $deltaCommissionMinor,
+        string $reason,
+        string $eventType = 'purchase',
+    ): ?NetworkPostedConversion {
+        $posted = $this->merchants->adjustPosted(self::SOURCE, $sourceRef, $externalReference, $adjustmentReference, $deltaRevenueMinor, $deltaCommissionMinor, $reason, $eventType);
 
         return $posted === null ? null : self::toNetworkPosted($posted);
     }

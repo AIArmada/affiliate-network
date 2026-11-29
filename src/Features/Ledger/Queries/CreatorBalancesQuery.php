@@ -27,16 +27,6 @@ final class CreatorBalancesQuery
             $balances[$currency] ??= ['pending' => 0, 'payable' => 0, 'paid' => 0, 'reversed' => 0, 'clawback' => 0];
         };
 
-        $reversalParents = [];
-
-        foreach ($legs as $leg) {
-            $currency = mb_strtoupper((string) $leg->commission_currency);
-
-            if (is_array($leg->metadata) && isset($leg->metadata['reverses_id'])) {
-                $reversalParents[(string) $leg->metadata['reverses_id']] = true;
-            }
-        }
-
         $fulfilledOriginals = [];
 
         foreach ($legs as $leg) {
@@ -70,7 +60,7 @@ final class CreatorBalancesQuery
             if ($leg->status === LegStatus::Reversed) {
                 $balances[$currency]['reversed'] += (int) $leg->payout_minor;
 
-                if ($isCompanion && isset($fulfilledOriginals[(string) $leg->parent_leg_id])) {
+                if ($isCompanion && isset($leg->metadata['reverses_id']) && isset($fulfilledOriginals[(string) $leg->parent_leg_id])) {
                     $balances[$currency]['clawback'] += (int) $leg->payout_minor;
                 }
             }

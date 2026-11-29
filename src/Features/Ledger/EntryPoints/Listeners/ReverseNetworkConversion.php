@@ -6,6 +6,7 @@ namespace AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Listeners;
 
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\ReverseConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\LedgerApi;
+use AIArmada\AffiliateNetwork\Platform\LedgerSourceRef;
 
 final class ReverseNetworkConversion
 {
@@ -16,6 +17,10 @@ final class ReverseNetworkConversion
 
     public function handle(mixed $event): void
     {
+        if (! is_object($event) || ! property_exists($event, 'eventType') || ! is_string($event->eventType)) {
+            return;
+        }
+
         $origin = property_exists($event, 'origin') ? $event->origin : null;
         $sourceRef = property_exists($event, 'sourceRef') ? $event->sourceRef : null;
         $externalReference = property_exists($event, 'externalReference') ? $event->externalReference : null;
@@ -27,7 +32,16 @@ final class ReverseNetworkConversion
             return;
         }
 
-        $leg = $this->ledger->findLegByLinkOrCouponUnscoped($sourceRef, null, $externalReference);
+        $eventType = $event->eventType;
+        $parsed = LedgerSourceRef::parse($sourceRef);
+        $leg = $this->ledger->findLegByLinkOrCouponUnscoped(
+            $parsed['link_id'],
+            $parsed['coupon_code'],
+            $externalReference,
+            $eventType,
+            $parsed['site_id'],
+            $parsed['offer_id'],
+        );
 
         if ($leg === null) {
             return;

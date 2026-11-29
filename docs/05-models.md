@@ -245,9 +245,12 @@ Relations: `offer()`, `site()`. Affiliate identity is resolved by `AffiliateIden
 
 Methods: `paysOut(): bool`, `toSnapshot(): NetworkLegSnapshot`.
 
-`parent_leg_id` marks adjustment and reversal companions. Companions never pay;
-`CreatorBalancesQuery` treats a reversal companion of a fulfilled leg as a
-clawback.
+`parent_leg_id` marks adjustment and reversal companions. A non-null
+`adjustment_sequence` orders signed adjustments per root. Adjustments settle
+through the root's merchant posting, never as independent conversions. A full
+reversal marks the root and adjustments reversed, and its compensating leg
+carries the negative net payout. `CreatorBalancesQuery` treats only that
+reversal companion of a fulfilled root as a clawback.
 
 ---
 

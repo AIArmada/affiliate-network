@@ -197,7 +197,7 @@ use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 ### LedgerApi
 `isOfferCapped(string $offerId, ?string $affiliateId = null, int $proposedPayoutMinor = 0): ?string`,
 `findLegByIdempotencyKeyUnscoped(string): ?NetworkLegSnapshot`,
-`findLegByLinkOrCouponUnscoped(...)`, `offerConversionMetrics(array $offerIds, CarbonImmutable $since): array`.
+`findLegByLinkOrCouponUnscoped(...)` (coupon lookups require the merchant site), `offerConversionMetrics(array $offerIds, CarbonImmutable $since): array`.
 
 ### PostbacksApi
 `endpointsFor(string $affiliateId, ?string $offerId, PostbackEventType $eventType): array`,
@@ -208,7 +208,7 @@ use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 | Contract | Methods |
 |---|---|
 | `AffiliateIdentityResolver` | `find(string): ?NetworkAffiliate`, `findAccessible(string): ?NetworkAffiliate`, `lockForWrite(string): void`, `findIdForVerifiedEmail(string): ?string`, `requiresMerchantProfile(): bool`, `hasMerchantProfile(string): bool` |
-| `NetworkLedger` | `post(NetworkConversionDraft): ?NetworkPostedConversion`, `findPosted(string, string): ?NetworkPostedConversion`, `voidPosting(string, string, string): ?NetworkPostedConversion`, `rowsForLink(string): array`, `postingsForExternalReference(string): array` |
+| `NetworkLedger` | `post(NetworkConversionDraft): ?NetworkPostedConversion`, `findPosted(string, string, string $eventType): ?NetworkPostedConversion`, `voidPosting(string, string, string, string $eventType): ?NetworkPostedConversion`, `adjustPosting(sourceRef, externalReference, adjustmentReference, deltaRevenueMinor, deltaCommissionMinor, reason, eventType): ?NetworkPostedConversion`, `rowsForLink(string): array`, `postingsForExternalReference(string): array` |
 | `Fulfillment` | `fulfillsAutomatically(): bool`, `fulfill(NetworkLegSnapshot, ?string $reference = null): FulfillmentResult` |
 | `CatalogReader` | `snapshot(SiteCatalogEndpoint, string $programId): array`, `programIds(SiteCatalogEndpoint): array` |
 | `DnsResolver` | `getTxtRecords(string $hostname): array` |

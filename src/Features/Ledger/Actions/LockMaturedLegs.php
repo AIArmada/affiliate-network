@@ -34,6 +34,7 @@ final class LockMaturedLegs
         $ids = NetworkConversionLeg::query()
             ->withoutGlobalScopes()
             ->where('status', LegStatus::Pending)
+            ->whereNull('parent_leg_id')
             ->whereNotNull('locks_at')
             ->where('locks_at', '<=', $asOf)
             ->pluck('id')
@@ -86,6 +87,11 @@ final class LockMaturedLegs
                 'status' => LegStatus::Posted,
                 'locked_at' => CarbonImmutable::now(),
             ])->save();
+
+            NetworkConversionLeg::query()->withoutGlobalScopes()
+                ->where('parent_leg_id', $leg->getKey())
+                ->where('status', LegStatus::Pending)
+                ->update(['status' => LegStatus::Posted->value, 'locked_at' => $leg->locked_at]);
 
             return $leg->toSnapshot();
         });

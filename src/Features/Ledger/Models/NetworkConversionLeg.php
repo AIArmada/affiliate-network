@@ -26,6 +26,7 @@ use OwenIt\Auditing\Contracts\Auditable;
  * @property string|null $link_code
  * @property string $idempotency_key
  * @property string|null $parent_leg_id
+ * @property int|null $adjustment_sequence
  * @property int $revenue_minor
  * @property string|null $revenue_currency
  * @property int $commission_minor
@@ -92,6 +93,7 @@ class NetworkConversionLeg extends Model implements Auditable
         'link_code',
         'idempotency_key',
         'parent_leg_id',
+        'adjustment_sequence',
         'revenue_minor',
         'revenue_currency',
         'commission_minor',
@@ -143,6 +145,7 @@ class NetworkConversionLeg extends Model implements Auditable
     protected function casts(): array
     {
         return [
+            'adjustment_sequence' => 'integer',
             'revenue_minor' => 'integer',
             'commission_minor' => 'integer',
             'fee_minor' => 'integer',

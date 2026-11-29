@@ -22,8 +22,8 @@ final class MerchantReceivablesQuery
             ->withoutGlobalScopes()
             ->where('status', LegStatus::Posted)
             ->whereNull('statement_id')
-            ->whereNull('parent_leg_id')
-            ->selectRaw('site_id, commission_currency, COUNT(*) as legs, SUM(commission_minor) as commission_minor, SUM(fee_minor) as fee_minor, SUM(payout_minor) as payout_minor')
+            ->where(static fn ($query) => $query->whereNull('parent_leg_id')->orWhereNotNull('adjustment_sequence'))
+            ->selectRaw('site_id, commission_currency, COUNT(CASE WHEN parent_leg_id IS NULL THEN 1 END) as legs, SUM(commission_minor) as commission_minor, SUM(fee_minor) as fee_minor, SUM(payout_minor) as payout_minor')
             ->groupBy('site_id', 'commission_currency')
             ->get();
 

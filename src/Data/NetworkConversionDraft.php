@@ -24,5 +24,6 @@ final readonly class NetworkConversionDraft
         public int $commissionMinor,
         /** @var array<string, mixed> */
         public array $metadata = [],
+        public string $eventType = 'purchase',
     ) {}
 }

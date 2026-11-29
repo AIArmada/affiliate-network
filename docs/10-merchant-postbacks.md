@@ -114,6 +114,11 @@ target must resolve through the link or coupon (`404`).
 ### Decisions and idempotency
 
 Reporting is idempotent on `(link|coupon, external_reference, event_type)`.
+When fulfilled into merchant books, the canonical source reference is the link ID,
+`coupon:<site-id>:<normalized-code>` for coupon-only conversions, or
+`offer:<offer-id>` for direct offer conversions. Site-qualified coupon identity
+prevents collisions between merchants using the same coupon code. The event type
+is preserved across fulfillment and reversal.
 Redeliveries return `duplicate: true` with the original conversion and decision.
 A retry cannot change the winner even if it reports different touch times.
 Reasons: `last_touch` (both touches present, engine won),
@@ -166,12 +171,24 @@ Correct a previously reported conversion (partial refund, price fix).
 ```
 
 - Provide **either** `delta_revenue_minor` **or** `new_revenue_minor`
-  (`required_without` each other).
-- Idempotent on the adjustment reference (`adj:{legId}:{reference}`).
+  (exactly one must be provided).
+- Idempotent on the adjustment reference (`adj:{legId}:{reference}`). A replay
+  must carry the same delta or absolute target. Absolute revenue is measured
+  against the current net revenue, not the original gross amount.
 - Only `pending` or `posted` original legs may be adjusted; companion legs and
   terminal legs return `422`.
 - The adjustment posts a companion leg with proportional commission/fee/payout,
   updates link counters, and adjusts site prepaid balance when one is set.
+  The cumulative target cannot be negative; repeated proportional changes
+  compute against the original rate with cumulative rounding. Fulfilled roots propagate signed adjustments to merchant books. On
+  pay-when-paid sites, positive payout adjustments wait for their own paid
+  statement, even when the root was already settled. Negative adjustments
+  propagate without waiting for settlement when the posted root has sufficient
+  net revenue and commission; otherwise they are retried when the prerequisite
+  correction settles. Paying either statement first is supported. Merchant statements
+  include signed unbilled adjustments without increasing the conversion count.
+  Issued statement totals are historical; later corrections appear in a
+  subsequent statement.
 - Unknown conversion returns `404`.
 
 Response: `{"ok": true, "conversion": {...}}`.
@@ -283,9 +300,9 @@ $client->voidConversion(
 );
 ```
 
-`report()` returns `['ok','status','body','decision','error']`;
-`adjustConversion()` and `voidConversion()` return
-`['ok','status','body','leg_status','error']`. The client short-circuits with
+All three methods return a `NetworkPostbackResult` DTO with `ok`, `status`,
+`decision`, `legStatus`, `duplicate`, `body`, and `error` properties. The
+SDK accepts canonical `sub1`, `sub2`, and `sub3` keys in `subIds`. The client short-circuits with
 `error: 'no network attribution'` when neither a link code nor coupon is
 present, and `error: 'network merchant not configured'` when the merchant config
 is missing.

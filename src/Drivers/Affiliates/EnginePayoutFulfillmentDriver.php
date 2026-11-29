@@ -11,6 +11,7 @@ use AIArmada\AffiliateNetwork\Data\FulfillmentResult;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
 use AIArmada\AffiliateNetwork\Data\NetworkConversionDraft;
 use AIArmada\AffiliateNetwork\Data\NetworkLegSnapshot;
+use AIArmada\AffiliateNetwork\Platform\LedgerSourceRef;
 use Carbon\CarbonImmutable;
 use RuntimeException;
 
@@ -42,10 +43,8 @@ final class EnginePayoutFulfillmentDriver implements Fulfillment
             ));
         }
 
-        $couponKey = $leg->couponCode ?? $leg->offerId;
-
         $posted = $this->ledger->post(new NetworkConversionDraft(
-            linkId: $leg->linkId ?? 'coupon:' . $couponKey,
+            linkId: LedgerSourceRef::forLeg($leg->linkId, $leg->couponCode, $leg->offerId, $leg->siteId),
             offerId: $leg->offerId,
             siteId: $leg->siteId,
             affiliateId: $leg->affiliateId,
@@ -54,6 +53,7 @@ final class EnginePayoutFulfillmentDriver implements Fulfillment
             currency: $leg->commissionCurrency,
             externalReference: $leg->externalReference,
             commissionMinor: $leg->payoutMinor,
+            eventType: $leg->eventType,
             metadata: [
                 'gross_commission_minor' => $leg->commissionMinor,
                 'network_fee_minor' => $leg->feeMinor,

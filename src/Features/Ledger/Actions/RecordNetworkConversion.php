@@ -45,6 +45,9 @@ final class RecordNetworkConversion
         ?string $subId3 = null,
         array $metadata = [],
         ?string $couponId = null,
+        ?string $country = null,
+        ?string $channel = null,
+        ?string $device = null,
     ): NetworkConversionLeg {
         if (mb_trim($externalReference) === '') {
             throw new InvalidArgumentException('Network conversions require a non-empty external reference.');
@@ -71,6 +74,9 @@ final class RecordNetworkConversion
             subId3: $subId3,
             metadata: $metadata,
             couponId: $couponId,
+            country: $country,
+            channel: $channel,
+            device: $device,
         ));
     }
 
@@ -93,6 +99,9 @@ final class RecordNetworkConversion
         ?string $subId3,
         array $metadata,
         ?string $couponId,
+        ?string $country,
+        ?string $channel,
+        ?string $device,
     ): NetworkConversionLeg {
         $leg = DB::transaction(function () use (
             $offerId,
@@ -110,6 +119,9 @@ final class RecordNetworkConversion
             $subId3,
             $metadata,
             $couponId,
+            $country,
+            $channel,
+            $device,
         ): NetworkConversionLeg {
             $leg = $this->postConversionLeg->execute(
                 offerId: $offerId,
@@ -121,6 +133,9 @@ final class RecordNetworkConversion
                 status: $status,
                 linkId: $linkId,
                 couponId: $couponId,
+                country: $country,
+                channel: $channel,
+                device: $device,
                 couponCode: $couponCode,
                 linkCode: $linkCode,
                 subId: $subId,

@@ -38,21 +38,31 @@ final class EloquentLedgerApi implements LedgerApi
         ?string $couponCode,
         string $externalReference,
         string $eventType = 'purchase',
+        ?string $siteId = null,
+        ?string $offerId = null,
     ): ?NetworkLegSnapshot {
         $query = NetworkConversionLeg::query()
             ->withoutGlobalScopes()
             ->where('external_reference', $externalReference)
             ->where('event_type', $eventType);
 
+        if ($siteId !== null) {
+            $query->where('site_id', $siteId);
+        }
+
         if ($linkId !== null && $linkId !== '') {
             $query->where('link_id', $linkId);
-        } elseif ($couponCode !== null && $couponCode !== '') {
-            $query->where('coupon_code', mb_strtoupper(mb_trim($couponCode)));
+        } elseif ($couponCode !== null && $couponCode !== '' && $siteId !== null) {
+            $query->whereNull('link_id')->where('coupon_code', mb_strtoupper(mb_trim($couponCode)));
+        } elseif ($offerId !== null && $offerId !== '') {
+            $query->whereNull('link_id')->whereNull('coupon_code')->where('offer_id', $offerId);
         } else {
             return null;
         }
 
-        return $query->whereNull('parent_leg_id')->first()?->toSnapshot();
+        $matches = $query->whereNull('parent_leg_id')->limit(2)->get();
+
+        return $matches->count() === 1 ? $matches->first()?->toSnapshot() : null;
     }
 
     public function offerConversionMetrics(array $offerIds, CarbonImmutable $since): array
@@ -72,8 +82,8 @@ final class EloquentLedgerApi implements LedgerApi
             ->whereIn('offer_id', array_keys($metrics))
             ->where('occurred_at', '>=', $since)
             ->whereIn('status', [LegStatus::Pending, LegStatus::Posted, LegStatus::Reversed])
-            ->whereNull('parent_leg_id')
-            ->selectRaw('offer_id, status, COUNT(*) as conversions, SUM(revenue_minor) as revenue_minor, SUM(payout_minor) as payout_minor')
+            ->where(static fn ($query) => $query->whereNull('parent_leg_id')->orWhereNotNull('adjustment_sequence'))
+            ->selectRaw('offer_id, status, COUNT(CASE WHEN parent_leg_id IS NULL THEN 1 END) as conversions, SUM(revenue_minor) as revenue_minor, SUM(payout_minor) as payout_minor')
             ->groupBy('offer_id', 'status')
             ->get();
 
@@ -100,7 +110,7 @@ final class EloquentLedgerApi implements LedgerApi
 
     public function countPendingLegsUnscoped(): int
     {
-        return NetworkConversionLeg::withoutOwnerScope()->where('status', LegStatus::Pending)->count();
+        return NetworkConversionLeg::withoutOwnerScope()->where('status', LegStatus::Pending)->whereNull('parent_leg_id')->count();
     }
 
     public function countIssuedStatementsUnscoped(): int
