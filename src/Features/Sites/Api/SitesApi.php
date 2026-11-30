@@ -12,6 +12,8 @@ interface SitesApi
 
     public function findByIdUnscoped(string $siteId): ?SiteRecord;
 
+    public function lockSiteUnscoped(string $siteId, int $connectionId): ?SiteRecord;
+
     public function findByIdOrDomainUnscoped(string $identifier): ?SiteRecord;
 
     public function isVerified(string $siteId): bool;

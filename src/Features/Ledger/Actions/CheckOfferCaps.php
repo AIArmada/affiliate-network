@@ -24,6 +24,7 @@ final class CheckOfferCaps
         ?string $affiliateId = null,
         int $proposedPayoutMinor = 0,
         ?CarbonImmutable $at = null,
+        int $proposedCommissionMinor = 0,
     ): ?string {
         $offer = $this->catalog->findOfferUnscoped($offerId);
 
@@ -55,12 +56,12 @@ final class CheckOfferCaps
         }
 
         if ($offer->monthlyPayoutCapMinor !== null
-            && $this->payoutTotal($offerId, $at->startOfMonth()) >= $offer->monthlyPayoutCapMinor) {
+            && $this->exceedsCap($this->payoutTotal($offerId, $at->startOfMonth()), $proposedPayoutMinor, $offer->monthlyPayoutCapMinor)) {
             return 'monthly_payout_cap_minor';
         }
 
         if ($offer->totalPayoutCapMinor !== null
-            && $this->payoutTotal($offerId, null) >= $offer->totalPayoutCapMinor) {
+            && $this->exceedsCap($this->payoutTotal($offerId, null), $proposedPayoutMinor, $offer->totalPayoutCapMinor)) {
             return 'total_payout_cap_minor';
         }
 
@@ -68,7 +69,7 @@ final class CheckOfferCaps
 
         if ($site !== null) {
             if ($site->monthlySpendCapMinor !== null
-                && $this->siteSpend($offer->siteId, $at->startOfMonth()) >= $site->monthlySpendCapMinor) {
+                && $this->exceedsCap($this->siteSpend($offer->siteId, $at->startOfMonth()), $proposedCommissionMinor, $site->monthlySpendCapMinor)) {
                 return 'site_monthly_spend_cap_minor';
             }
 
@@ -87,12 +88,18 @@ final class CheckOfferCaps
         ?string $affiliateId = null,
         int $proposedPayoutMinor = 0,
         ?CarbonImmutable $at = null,
+        int $proposedCommissionMinor = 0,
     ): void {
-        $reason = $this->checkReason($offerId, $affiliateId, $proposedPayoutMinor, $at);
+        $reason = $this->checkReason($offerId, $affiliateId, $proposedPayoutMinor, $at, $proposedCommissionMinor);
 
         if ($reason !== null) {
             throw CapExceededException::forOffer($offerId, $reason);
         }
+    }
+
+    private function exceedsCap(int $existing, int $proposed, int $cap): bool
+    {
+        return $proposed > 0 ? $existing + $proposed > $cap : $existing >= $cap;
     }
 
     private function counted(string $offerId, ?CarbonImmutable $since, ?string $affiliateId = null): int

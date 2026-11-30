@@ -191,7 +191,9 @@ final class TrackNetworkLinkCookie
         $stored = $cart->getMetadata('network_attribution');
 
         return is_array($stored)
-            && ($stored['signature'] ?? null) === ($snapshot['signature'] ?? null);
+            && is_string($stored['signature'] ?? null)
+            && is_string($snapshot['signature'] ?? null)
+            && hash_equals($stored['signature'], $snapshot['signature']);
     }
 
     /**

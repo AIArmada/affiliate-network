@@ -49,6 +49,17 @@ final class AffiliatesIdentityDriver implements AffiliateIdentityResolver
         return $merchant === null ? null : $this->toNetworkAffiliate($merchant);
     }
 
+    public function accessibleCodes(array $affiliateIds): array
+    {
+        $codes = $this->merchants->accessibleCodes($affiliateIds);
+
+        if (config('affiliates.owner.enabled', false)) {
+            return $codes;
+        }
+
+        return $codes + $this->users->accessibleCodes(array_values(array_diff($affiliateIds, array_keys($codes))));
+    }
+
     public function lockForWrite(string $affiliateId, int $connectionIdentity): void
     {
         if ($this->merchants->find($affiliateId) !== null) {

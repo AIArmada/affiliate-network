@@ -58,6 +58,34 @@ final class UserKeyIdentityDriver implements AffiliateIdentityResolver
         return $sameOwner ? $affiliate : null;
     }
 
+    public function accessibleCodes(array $affiliateIds): array
+    {
+        $model = $this->userModelClass();
+
+        if ($model === null) {
+            return [];
+        }
+
+        $instance = new $model;
+        $uuidKeys = in_array(HasUuids::class, class_uses_recursive($model), true);
+        $integerKeys = $instance->getKeyType() === 'int';
+        $ids = array_values(array_filter($affiliateIds, static fn (string $id): bool => (! $integerKeys || ctype_digit($id)) && (! $uuidKeys || Str::isUuid($id))));
+
+        $owner = OwnerContext::resolve();
+        $codes = [];
+
+        foreach ($instance->newQuery()->whereKey($ids)->get() as $user) {
+            if ($owner !== null && ($owner->getMorphClass() !== $user->getMorphClass() || (string) $owner->getKey() !== (string) $user->getKey())) {
+                continue;
+            }
+
+            $code = (string) $user->getKey();
+            $codes[$code] = $code;
+        }
+
+        return $codes;
+    }
+
     public function lockForWrite(string $affiliateId, int $connectionIdentity): void
     {
         $model = $this->userModelClass();

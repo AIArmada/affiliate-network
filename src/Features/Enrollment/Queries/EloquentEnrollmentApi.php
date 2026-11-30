@@ -83,26 +83,18 @@ final class EloquentEnrollmentApi implements EnrollmentApi
             ->limit(max(1, min(100, $limit)))
             ->get(['id', 'offer_id', 'affiliate_id', 'created_at']);
 
-        $offers = [];
-        $affiliates = [];
+        $offers = $this->catalog->offerNamesUnscoped(array_values($applications->pluck('offer_id')->map(static fn ($id): string => (string) $id)->unique()->all()));
+        $affiliates = $this->identities->accessibleCodes(array_values($applications->pluck('affiliate_id')->map(static fn ($id): string => (string) $id)->unique()->all()));
         $result = [];
 
         foreach ($applications as $application) {
             $offerId = (string) $application->offer_id;
             $affiliateId = (string) $application->affiliate_id;
 
-            if (! array_key_exists($offerId, $offers)) {
-                $offers[$offerId] = $this->catalog->findOfferUnscoped($offerId)?->name;
-            }
-
-            if (! array_key_exists($affiliateId, $affiliates)) {
-                $affiliates[$affiliateId] = $this->identities->findAccessible($affiliateId)?->code;
-            }
-
             $result[] = new RecentApplication(
                 (string) $application->getKey(),
-                $offers[$offerId],
-                $affiliates[$affiliateId],
+                $offers[$offerId] ?? null,
+                $affiliates[$affiliateId] ?? null,
                 $application->created_at,
             );
         }

@@ -55,7 +55,7 @@ return new class extends Migration
             $table->index(['link_id', 'external_reference']);
             $table->index(['affiliate_id', 'status']);
             $table->index(['offer_id', 'status', 'occurred_at']);
-            $table->index(['site_id', 'status', 'statement_id']);
+            $table->index(['site_id', 'status', 'statement_id', 'occurred_at', 'commission_currency'], 'network_legs_statement_lookup');
         });
     }
 };

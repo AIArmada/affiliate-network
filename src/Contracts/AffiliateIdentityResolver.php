@@ -23,6 +23,12 @@ interface AffiliateIdentityResolver
 
     public function findAccessible(string $affiliateId): ?NetworkAffiliate;
 
+    /**
+     * @param  list<string>  $affiliateIds
+     * @return array<string, string>
+     */
+    public function accessibleCodes(array $affiliateIds): array;
+
     public function lockForWrite(string $affiliateId, int $connectionIdentity): void;
 
     /**

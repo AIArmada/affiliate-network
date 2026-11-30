@@ -7,7 +7,6 @@ namespace AIArmada\AffiliateNetwork\Features\Sites\Actions;
 use AIArmada\AffiliateNetwork\Features\Sites\Models\AffiliateSite;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 final class AdjustMerchantPrepaidBalance
@@ -26,7 +25,7 @@ final class AdjustMerchantPrepaidBalance
 
     private function adjust(string $siteId, int $deltaMinor): int
     {
-        return DB::transaction(function () use ($siteId, $deltaMinor): int {
+        return (new AffiliateSite)->getConnection()->transaction(function () use ($siteId, $deltaMinor): int {
             $site = AffiliateSite::query()
                 ->withoutGlobalScopes()
                 ->whereKey($siteId)
@@ -34,6 +33,10 @@ final class AdjustMerchantPrepaidBalance
                 ->firstOrFail();
 
             $balance = (int) ($site->prepaid_balance_minor ?? 0) + $deltaMinor;
+
+            if ($balance < 0) {
+                throw new InvalidArgumentException('Merchant prepaid balance cannot be negative.');
+            }
 
             $site->update(['prepaid_balance_minor' => $balance]);
 
@@ -43,14 +46,6 @@ final class AdjustMerchantPrepaidBalance
 
     private function ownerFor(AffiliateSite $site): ?Model
     {
-        if ($site->owner_type === null || $site->owner_type === '' || $site->owner_id === null || $site->owner_id === '') {
-            return null;
-        }
-
-        try {
-            return OwnerContext::fromTypeAndId($site->owner_type, $site->owner_id);
-        } catch (InvalidArgumentException) {
-            return null;
-        }
+        return OwnerContext::fromTypeAndIdOrFail($site->owner_type, $site->owner_id);
     }
 }

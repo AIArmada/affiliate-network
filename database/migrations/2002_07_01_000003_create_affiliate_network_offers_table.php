@@ -61,7 +61,7 @@ return new class extends Migration
             $table->bigInteger('monthly_payout_cap_minor')->nullable();
             $table->bigInteger('total_payout_cap_minor')->nullable();
             $table->string('fallback_url', 2048)->nullable();
-            $table->foreignUuid('fallback_offer_id')->nullable();
+            $table->foreignUuid('fallback_offer_id')->nullable()->index();
             $table->boolean('allow_deep_linking')->default(true);
             $table->{$jsonType}('event_rates')->nullable();
 

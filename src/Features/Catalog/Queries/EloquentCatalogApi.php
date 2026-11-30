@@ -15,6 +15,7 @@ use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCreative;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
 use Carbon\CarbonImmutable;
+use LogicException;
 
 final class EloquentCatalogApi implements CatalogApi
 {
@@ -32,6 +33,27 @@ final class EloquentCatalogApi implements CatalogApi
             ->whereKey($offerId)
             ->first()
             ?->toRecord();
+    }
+
+    public function offerNamesUnscoped(array $offerIds): array
+    {
+        return AffiliateOffer::query()
+            ->withoutGlobalScopes()
+            ->whereKey($offerIds)
+            ->pluck('name', 'id')
+            ->all();
+    }
+
+    public function lockOfferUnscoped(string $offerId, int $connectionId): ?OfferRecord
+    {
+        $query = AffiliateOffer::query()->withoutGlobalScopes();
+        $connection = $query->getConnection();
+
+        if (spl_object_id($connection) !== $connectionId || $connection->transactionLevel() === 0) {
+            throw new LogicException('Offer locking requires the conversion transaction connection.');
+        }
+
+        return $query->whereKey($offerId)->lockForUpdate()->first()?->toRecord();
     }
 
     public function findCreativeUnscoped(string $creativeId): ?CreativeRecord
@@ -73,7 +95,7 @@ final class EloquentCatalogApi implements CatalogApi
         $offers = AffiliateOffer::query()
             ->withoutGlobalScopes()
             ->where('site_id', $siteId)
-            ->get();
+            ->lazyById(500);
 
         foreach ($offers as $offer) {
             app(DeleteOffer::class)->execute($offer);
