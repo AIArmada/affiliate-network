@@ -22,6 +22,7 @@ final class AssignOfferCoupon
         private readonly AffiliateProfileGuard $affiliateProfileGuard,
     ) {}
 
+    /** @param array<string, mixed>|null $metadata */
     public function execute(
         string $offerId,
         string $affiliateId,

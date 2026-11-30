@@ -21,7 +21,7 @@ final class QueryParameters
         parse_str($query, $params);
 
         return array_filter(
-            is_array($params) ? $params : [],
+            $params,
             fn (mixed $value): bool => is_string($value) && $value !== '',
         );
     }

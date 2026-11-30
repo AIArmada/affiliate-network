@@ -239,6 +239,7 @@ class AffiliateOffer extends Model implements Auditable
     }
 
     /**
+     * @param  array<array-key, mixed>|null  $tiers
      * @return array<int, array<string, mixed>>|null
      */
     public static function normalizeVolumeTiers(?array $tiers, ?string $offerCurrency): ?array

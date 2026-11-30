@@ -6,7 +6,6 @@ namespace AIArmada\AffiliateNetwork\Features\Enrollment\Actions;
 
 use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
 use AIArmada\AffiliateNetwork\Data\ApplicationStatus;
-use AIArmada\AffiliateNetwork\Data\NetworkAffiliate;
 use AIArmada\AffiliateNetwork\Data\OfferStatus;
 use AIArmada\AffiliateNetwork\Data\OfferVisibility;
 use AIArmada\AffiliateNetwork\Data\RestrictionContext;
@@ -23,6 +22,7 @@ use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\AffiliateNetwork\Platform\AffiliateProfileGuard;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use RuntimeException;
@@ -48,19 +48,19 @@ final class ApplyToOffer
         $affiliate = $this->identities->findAccessible($affiliateId);
 
         if ($affiliate === null) {
-            throw (new ModelNotFoundException)->setModel(
-                NetworkAffiliate::class,
-                [$affiliateId],
-            );
+            throw new ModelNotFoundException(sprintf('Affiliate [%s] not found.', $affiliateId));
         }
 
         $offer = $this->catalog->findOfferUnscoped($offerId);
 
         if (! $offer instanceof OfferRecord) {
-            throw (new ModelNotFoundException)->setModel(
-                (string) config('affiliate-network.models.offer', 'offer'),
-                [$offerId],
-            );
+            $offerModelClass = config('affiliate-network.models.offer');
+
+            if (is_string($offerModelClass) && is_a($offerModelClass, Model::class, true)) {
+                throw (new ModelNotFoundException)->setModel($offerModelClass, [$offerId]);
+            }
+
+            throw new ModelNotFoundException(sprintf('Affiliate offer [%s] not found.', $offerId));
         }
 
         if ($offer->status !== OfferStatus::Published) {

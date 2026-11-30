@@ -27,7 +27,7 @@ final class NotifyApplicationSubmitted
             title: 'New affiliate application',
             body: sprintf(
                 '%s applied to offer %s.',
-                $affiliate?->handle ?? $event->affiliateId,
+                $affiliate->handle ?? $event->affiliateId,
                 $event->offerName,
             ),
             context: [

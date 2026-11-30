@@ -64,7 +64,7 @@ final class PostConversionLeg
 
         $occurredAt ??= CarbonImmutable::now();
         $offer = $this->catalog->findOfferUnscoped($offerId);
-        $site = $this->sites->findByIdUnscoped($siteId ?? $offer?->siteId ?? '');
+        $site = $this->sites->findByIdUnscoped($siteId ?? $offer->siteId ?? '');
 
         if ($offer instanceof OfferRecord) {
             $this->assertRestrictions($offer, $revenueMinor, $currency, $country, $channel, $device);
@@ -88,7 +88,7 @@ final class PostConversionLeg
         $payout = $commission - $fee;
 
         if ($status !== LegStatus::Provisional && $status !== LegStatus::Superseded && $commission > 0) {
-            $this->caps->check((string) ($offer?->id ?? $offerId), $affiliateId, $payout, $occurredAt);
+            $this->caps->check((string) ($offer->id ?? $offerId), $affiliateId, $payout, $occurredAt);
         }
 
         [$effectiveStatus, $locksAt, $lockedAt] = $this->lockingWindow($status, $offer, $site?->defaultLockingDays, $occurredAt);
