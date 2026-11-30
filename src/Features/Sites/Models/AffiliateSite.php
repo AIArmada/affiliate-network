@@ -9,6 +9,7 @@ use AIArmada\AffiliateNetwork\Data\SiteSyncStatus;
 use AIArmada\AffiliateNetwork\Database\Factories\AffiliateSiteFactory;
 use AIArmada\AffiliateNetwork\Features\Sites\Actions\DeleteSiteDependents;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SiteRecord;
+use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
 use AIArmada\CommerceSupport\Concerns\HasCommerceAudit;
 use AIArmada\CommerceSupport\Concerns\LogsCommerceActivity;
 use AIArmada\CommerceSupport\Traits\HasOwner;
@@ -109,7 +110,7 @@ class AffiliateSite extends Model implements Auditable
      */
     public function offers(): HasMany
     {
-        return $this->hasMany(self::relatedModel('offer'), 'site_id');
+        return $this->hasMany(RelatedModelResolver::resolve('offer'), 'site_id');
     }
 
     /**
@@ -117,7 +118,7 @@ class AffiliateSite extends Model implements Auditable
      */
     public function statements(): HasMany
     {
-        return $this->hasMany(self::relatedModel('merchant_statement'), 'site_id');
+        return $this->hasMany(RelatedModelResolver::resolve('merchant_statement'), 'site_id');
     }
 
     protected static function booted(): void
@@ -207,15 +208,5 @@ class AffiliateSite extends Model implements Auditable
             ownerType: $this->owner_type,
             ownerId: $this->owner_id,
         );
-    }
-
-    /**
-     * @return class-string<Model>
-     */
-    private static function relatedModel(string $key): string
-    {
-        $model = config('affiliate-network.models.' . $key);
-
-        return is_string($model) && $model !== '' ? $model : Model::class;
     }
 }

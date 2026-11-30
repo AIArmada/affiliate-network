@@ -33,7 +33,14 @@ final class ReconcileNetworkLedgerCommand extends Command
             'include_global' => 'affiliate-network.owner.include_global',
         ]);
 
-        $offerId = (string) ($this->option('offer') ?? '');
+        $offerId = $this->option('offer') ?? '';
+
+        if (! is_string($offerId)) {
+            $this->error('Offer ID must be a string.');
+
+            return self::INVALID;
+        }
+
         $repair = (bool) $this->option('repair');
 
         /** @var array{offers: int, links: int, mismatched: int} $totals */

@@ -11,6 +11,7 @@ use AIArmada\AffiliateNetwork\Data\SiteStatus;
 use AIArmada\AffiliateNetwork\Database\Factories\AffiliateOfferFactory;
 use AIArmada\AffiliateNetwork\Features\Catalog\Actions\DeleteOfferDependents;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
+use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
 use AIArmada\CommerceSupport\Concerns\HasCommerceAudit;
 use AIArmada\CommerceSupport\Concerns\LogsCommerceActivity;
@@ -156,7 +157,7 @@ class AffiliateOffer extends Model implements Auditable
      */
     public function site(): BelongsTo
     {
-        return $this->belongsTo(self::relatedModel('site'), 'site_id');
+        return $this->belongsTo(RelatedModelResolver::resolve('site'), 'site_id');
     }
 
     /**
@@ -180,7 +181,7 @@ class AffiliateOffer extends Model implements Auditable
      */
     public function applications(): HasMany
     {
-        return $this->hasMany(self::relatedModel('offer_application'), 'offer_id');
+        return $this->hasMany(RelatedModelResolver::resolve('offer_application'), 'offer_id');
     }
 
     /**
@@ -188,7 +189,7 @@ class AffiliateOffer extends Model implements Auditable
      */
     public function links(): HasMany
     {
-        return $this->hasMany(self::relatedModel('offer_link'), 'offer_id');
+        return $this->hasMany(RelatedModelResolver::resolve('offer_link'), 'offer_id');
     }
 
     /**
@@ -196,7 +197,7 @@ class AffiliateOffer extends Model implements Auditable
      */
     public function legs(): HasMany
     {
-        return $this->hasMany(self::relatedModel('conversion_leg'), 'offer_id');
+        return $this->hasMany(RelatedModelResolver::resolve('conversion_leg'), 'offer_id');
     }
 
     /**
@@ -204,7 +205,7 @@ class AffiliateOffer extends Model implements Auditable
      */
     public function invitations(): HasMany
     {
-        return $this->hasMany(self::relatedModel('offer_invitation'), 'offer_id');
+        return $this->hasMany(RelatedModelResolver::resolve('offer_invitation'), 'offer_id');
     }
 
     /**
@@ -212,7 +213,7 @@ class AffiliateOffer extends Model implements Auditable
      */
     public function deals(): HasMany
     {
-        return $this->hasMany(self::relatedModel('offer_deal'), 'offer_id');
+        return $this->hasMany(RelatedModelResolver::resolve('offer_deal'), 'offer_id');
     }
 
     /**
@@ -220,7 +221,7 @@ class AffiliateOffer extends Model implements Auditable
      */
     public function coupons(): HasMany
     {
-        return $this->hasMany(self::relatedModel('offer_coupon'), 'offer_id');
+        return $this->hasMany(RelatedModelResolver::resolve('offer_coupon'), 'offer_id');
     }
 
     /**
@@ -429,15 +430,5 @@ class AffiliateOffer extends Model implements Auditable
             publishedAt: $this->published_at,
             archivedAt: $this->archived_at,
         );
-    }
-
-    /**
-     * @return class-string<Model>
-     */
-    private static function relatedModel(string $key): string
-    {
-        $model = config('affiliate-network.models.' . $key);
-
-        return is_string($model) && $model !== '' ? $model : Model::class;
     }
 }

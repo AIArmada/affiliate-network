@@ -26,7 +26,14 @@ final class SyncSiteOffersCommand extends Command
             return self::FAILURE;
         }
 
-        $identifier = (string) $this->argument('site');
+        $identifier = $this->argument('site');
+
+        if (! is_string($identifier) || $identifier === '') {
+            $this->error('A site ID or domain is required.');
+
+            return self::INVALID;
+        }
+
         $site = $sites->findByIdOrDomainUnscoped($identifier);
 
         if ($site === null) {
@@ -35,7 +42,13 @@ final class SyncSiteOffersCommand extends Command
             return self::FAILURE;
         }
 
-        $programId = (string) ($this->option('program') ?? '');
+        $programId = $this->option('program') ?? '';
+
+        if (! is_string($programId)) {
+            $this->error('Program ID must be a string.');
+
+            return self::INVALID;
+        }
 
         try {
             if ($programId !== '') {

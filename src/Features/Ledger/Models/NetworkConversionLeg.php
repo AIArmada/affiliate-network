@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Ledger\Models;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
 use AIArmada\AffiliateNetwork\Data\NetworkLegSnapshot;
 use AIArmada\AffiliateNetwork\Database\Factories\NetworkConversionLegFactory;
+use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
 use AIArmada\CommerceSupport\Concerns\HasCommerceAudit;
 use AIArmada\CommerceSupport\Concerns\LogsCommerceActivity;
@@ -131,7 +132,7 @@ class NetworkConversionLeg extends Model implements Auditable
      */
     public function offer(): BelongsTo
     {
-        return $this->belongsTo(self::relatedModel('offer'), 'offer_id');
+        return $this->belongsTo(RelatedModelResolver::resolve('offer'), 'offer_id');
     }
 
     /**
@@ -139,7 +140,7 @@ class NetworkConversionLeg extends Model implements Auditable
      */
     public function site(): BelongsTo
     {
-        return $this->belongsTo(self::relatedModel('site'), 'site_id');
+        return $this->belongsTo(RelatedModelResolver::resolve('site'), 'site_id');
     }
 
     protected function casts(): array
@@ -201,15 +202,5 @@ class NetworkConversionLeg extends Model implements Auditable
             metadata: $this->metadata ?? [],
             occurredAt: $this->occurred_at,
         );
-    }
-
-    /**
-     * @return class-string<Model>
-     */
-    private static function relatedModel(string $key): string
-    {
-        $model = config('affiliate-network.models.' . $key);
-
-        return is_string($model) && $model !== '' ? $model : Model::class;
     }
 }

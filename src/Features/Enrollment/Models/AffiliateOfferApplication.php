@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Enrollment\Models;
 use AIArmada\AffiliateNetwork\Data\ApplicationStatus;
 use AIArmada\AffiliateNetwork\Database\Factories\AffiliateOfferApplicationFactory;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\ApplicationRecord;
+use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
 use AIArmada\CommerceSupport\Concerns\HasCommerceAudit;
 use AIArmada\CommerceSupport\Concerns\LogsCommerceActivity;
@@ -88,7 +89,7 @@ class AffiliateOfferApplication extends Model implements Auditable
      */
     public function offer(): BelongsTo
     {
-        return $this->belongsTo(self::relatedModel('offer'), 'offer_id');
+        return $this->belongsTo(RelatedModelResolver::resolve('offer'), 'offer_id');
     }
 
     protected function casts(): array
@@ -132,15 +133,5 @@ class AffiliateOfferApplication extends Model implements Auditable
             revokedAt: $this->revoked_at,
             metadata: $this->metadata,
         );
-    }
-
-    /**
-     * @return class-string<Model>
-     */
-    private static function relatedModel(string $key): string
-    {
-        $model = config('affiliate-network.models.' . $key);
-
-        return is_string($model) && $model !== '' ? $model : Model::class;
     }
 }

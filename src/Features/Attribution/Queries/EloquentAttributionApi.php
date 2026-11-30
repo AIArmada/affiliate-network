@@ -62,12 +62,12 @@ final class EloquentAttributionApi implements AttributionApi
 
     public function offerLinkIds(string $offerId): array
     {
-        return AffiliateOfferLink::query()
+        return array_values(AffiliateOfferLink::query()
             ->withoutGlobalScopes()
             ->where('offer_id', $offerId)
             ->pluck('id')
             ->map(static fn (mixed $id): string => (string) $id)
-            ->all();
+            ->all());
     }
 
     public function offerLinkTotals(array $offerIds): array
@@ -109,7 +109,7 @@ final class EloquentAttributionApi implements AttributionApi
 
     public function networkLinkTotalsUnscoped(): array
     {
-        return AffiliateOfferLink::withoutGlobalScope(ScopesByBelongsToOwner::class)
+        return array_values(AffiliateOfferLink::withoutGlobalScope(ScopesByBelongsToOwner::class)
             ->toBase()
             ->selectRaw('currency, COALESCE(SUM(revenue), 0) as revenue, COALESCE(SUM(clicks), 0) as clicks, COALESCE(SUM(conversions), 0) as conversions')
             ->groupBy('currency')
@@ -120,6 +120,6 @@ final class EloquentAttributionApi implements AttributionApi
                 'clicks' => (int) $row->clicks,
                 'conversions' => (int) $row->conversions,
             ])
-            ->all();
+            ->all());
     }
 }

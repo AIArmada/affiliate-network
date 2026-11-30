@@ -302,7 +302,13 @@ final class SyncSiteOffers
             return null;
         }
 
-        $scheme = mb_strtolower(parse_url($url, PHP_URL_SCHEME) ?? '');
+        $scheme = parse_url($url, PHP_URL_SCHEME);
+
+        if (! is_string($scheme)) {
+            return null;
+        }
+
+        $scheme = mb_strtolower($scheme);
 
         return in_array($scheme, ['http', 'https'], true) ? $url : null;
     }

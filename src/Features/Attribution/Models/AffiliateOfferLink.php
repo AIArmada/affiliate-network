@@ -6,6 +6,7 @@ namespace AIArmada\AffiliateNetwork\Features\Attribution\Models;
 
 use AIArmada\AffiliateNetwork\Database\Factories\AffiliateOfferLinkFactory;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferLinkRecord;
+use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
 use AIArmada\CommerceSupport\Concerns\HasCommerceAudit;
 use AIArmada\CommerceSupport\Concerns\LogsCommerceActivity;
@@ -103,7 +104,7 @@ class AffiliateOfferLink extends Model implements Auditable
      */
     public function offer(): BelongsTo
     {
-        return $this->belongsTo(self::relatedModel('offer'), 'offer_id');
+        return $this->belongsTo(RelatedModelResolver::resolve('offer'), 'offer_id');
     }
 
     /**
@@ -111,7 +112,7 @@ class AffiliateOfferLink extends Model implements Auditable
      */
     public function site(): BelongsTo
     {
-        return $this->belongsTo(self::relatedModel('site'), 'site_id');
+        return $this->belongsTo(RelatedModelResolver::resolve('site'), 'site_id');
     }
 
     protected function casts(): array
@@ -170,15 +171,5 @@ class AffiliateOfferLink extends Model implements Auditable
             isExpired: $this->isExpired(),
             metadata: $this->metadata,
         );
-    }
-
-    /**
-     * @return class-string<Model>
-     */
-    private static function relatedModel(string $key): string
-    {
-        $model = config('affiliate-network.models.' . $key);
-
-        return is_string($model) && $model !== '' ? $model : Model::class;
     }
 }

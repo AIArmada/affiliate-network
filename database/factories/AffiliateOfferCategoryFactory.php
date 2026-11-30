@@ -6,6 +6,7 @@ namespace AIArmada\AffiliateNetwork\Database\Factories;
 
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCategory;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 /**
@@ -20,7 +21,7 @@ class AffiliateOfferCategoryFactory extends Factory
      */
     public function definition(): array
     {
-        $name = $this->faker->words(2, true);
+        $name = implode(' ', $this->faker->words(2));
 
         return [
             'parent_id' => null,
@@ -66,7 +67,7 @@ class AffiliateOfferCategoryFactory extends Factory
     /**
      * Category with an owner.
      */
-    public function forOwner(object $owner): static
+    public function forOwner(Model $owner): static
     {
         return $this->state(fn (array $attributes) => [
             'owner_type' => $owner->getMorphClass(),

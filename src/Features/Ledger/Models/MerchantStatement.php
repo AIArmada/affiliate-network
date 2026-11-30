@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Ledger\Models;
 use AIArmada\AffiliateNetwork\Data\MerchantStatementSummary;
 use AIArmada\AffiliateNetwork\Data\SettlementStatus;
 use AIArmada\AffiliateNetwork\Database\Factories\MerchantStatementFactory;
+use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
 use AIArmada\CommerceSupport\Concerns\HasCommerceAudit;
 use AIArmada\CommerceSupport\Concerns\LogsCommerceActivity;
 use AIArmada\CommerceSupport\Traits\HasOwner;
@@ -92,7 +93,7 @@ class MerchantStatement extends Model implements Auditable
      */
     public function site(): BelongsTo
     {
-        return $this->belongsTo(self::relatedModel('site'), 'site_id');
+        return $this->belongsTo(RelatedModelResolver::resolve('site'), 'site_id');
     }
 
     /**
@@ -140,15 +141,5 @@ class MerchantStatement extends Model implements Auditable
             dueAt: $this->due_at,
             paidAt: $this->paid_at,
         );
-    }
-
-    /**
-     * @return class-string<Model>
-     */
-    private static function relatedModel(string $key): string
-    {
-        $model = config('affiliate-network.models.' . $key);
-
-        return is_string($model) && $model !== '' ? $model : Model::class;
     }
 }

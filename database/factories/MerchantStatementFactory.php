@@ -9,6 +9,7 @@ use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Sites\Models\AffiliateSite;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 /**
@@ -91,7 +92,7 @@ class MerchantStatementFactory extends Factory
         ]);
     }
 
-    public function forOwner(object $owner): static
+    public function forOwner(Model $owner): static
     {
         return $this->state(fn (array $attributes) => [
             'owner_type' => $owner->getMorphClass(),

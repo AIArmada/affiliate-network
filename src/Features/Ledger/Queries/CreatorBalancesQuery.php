@@ -23,10 +23,6 @@ final class CreatorBalancesQuery
         /** @var array<string, array{pending: int, payable: int, paid: int, reversed: int, clawback: int}> $balances */
         $balances = [];
 
-        $bucket = static function (string $currency) use (&$balances): void {
-            $balances[$currency] ??= ['pending' => 0, 'payable' => 0, 'paid' => 0, 'reversed' => 0, 'clawback' => 0];
-        };
-
         $fulfilledOriginals = [];
 
         foreach ($legs as $leg) {
@@ -37,7 +33,7 @@ final class CreatorBalancesQuery
 
         foreach ($legs as $leg) {
             $currency = mb_strtoupper((string) $leg->commission_currency);
-            $bucket($currency);
+            $balances[$currency] ??= ['pending' => 0, 'payable' => 0, 'paid' => 0, 'reversed' => 0, 'clawback' => 0];
 
             $isCompanion = $leg->parent_leg_id !== null;
 

@@ -20,9 +20,14 @@ final class QueryParameters
         $params = [];
         parse_str($query, $params);
 
-        return array_filter(
-            $params,
-            fn (mixed $value): bool => is_string($value) && $value !== '',
-        );
+        $result = [];
+
+        foreach ($params as $key => $value) {
+            if (is_string($key) && is_string($value) && $value !== '') {
+                $result[$key] = $value;
+            }
+        }
+
+        return $result;
     }
 }

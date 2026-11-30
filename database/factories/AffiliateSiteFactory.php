@@ -8,6 +8,7 @@ use AIArmada\AffiliateNetwork\Data\SiteStatus;
 use AIArmada\AffiliateNetwork\Data\SiteSyncStatus;
 use AIArmada\AffiliateNetwork\Features\Sites\Models\AffiliateSite;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 /**
@@ -95,7 +96,7 @@ class AffiliateSiteFactory extends Factory
     /**
      * Site with an owner.
      */
-    public function forOwner(object $owner): static
+    public function forOwner(Model $owner): static
     {
         return $this->state(fn (array $attributes) => [
             'owner_type' => $owner->getMorphClass(),

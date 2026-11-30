@@ -8,9 +8,12 @@ use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferLinkRecord;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
 use AIArmada\AffiliateNetwork\Platform\AttributionCookie;
+use AIArmada\Cart\Cart;
+use AIArmada\Cart\Runtime\CartManagerInterface;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response;
 
 final class TrackNetworkLinkCookie
@@ -209,21 +212,23 @@ final class TrackNetworkLinkCookie
         $cart->setMetadata('network_attribution', $attribution);
     }
 
-    private function currentCart(): ?object
+    private function currentCart(): ?Cart
     {
-        $contract = 'AIArmada\\Cart\\Runtime\\CartManagerInterface';
+        $contract = CartManagerInterface::class;
 
         if (! interface_exists($contract) || ! app()->bound($contract)) {
             return null;
         }
 
-        $manager = app($contract);
-
-        return method_exists($manager, 'getCurrentCart') ? $manager->getCurrentCart() : null;
+        return app(CartManagerInterface::class)->getCurrentCart();
     }
 
     private function setCookie(Response $response, string $name, string $value): void
     {
+        if ($name === '') {
+            throw new InvalidArgumentException('Affiliate network cookie name must not be empty.');
+        }
+
         $minutes = (int) config('affiliate-network.cookies.ttl_minutes', 60 * 24 * 30);
 
         $response->headers->setCookie(cookie(

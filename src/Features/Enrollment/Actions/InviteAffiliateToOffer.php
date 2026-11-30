@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Enrollment\Actions;
 use AIArmada\AffiliateNetwork\Events\OfferInvitationCreated;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferInvitation;
+use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Str;
@@ -30,7 +31,7 @@ final class InviteAffiliateToOffer
     ): AffiliateOfferInvitation {
         if ($this->catalog->findOfferUnscoped($offerId) === null) {
             throw (new ModelNotFoundException)->setModel(
-                (string) config('affiliate-network.models.offer', 'offer'),
+                RelatedModelResolver::resolve('offer'),
                 [$offerId],
             );
         }

@@ -6,6 +6,7 @@ namespace AIArmada\AffiliateNetwork\Features\Enrollment\Models;
 
 use AIArmada\AffiliateNetwork\Database\Factories\AffiliateOfferDealFactory;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\DealRateOverride;
+use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
 use AIArmada\CommerceSupport\Concerns\HasCommerceAudit;
 use AIArmada\CommerceSupport\Concerns\LogsCommerceActivity;
@@ -80,7 +81,7 @@ class AffiliateOfferDeal extends Model implements Auditable
      */
     public function offer(): BelongsTo
     {
-        return $this->belongsTo(self::relatedModel('offer'), 'offer_id');
+        return $this->belongsTo(RelatedModelResolver::resolve('offer'), 'offer_id');
     }
 
     protected function casts(): array
@@ -123,15 +124,5 @@ class AffiliateOfferDeal extends Model implements Auditable
             endsAt: $this->ends_at,
             isActive: (bool) $this->is_active,
         );
-    }
-
-    /**
-     * @return class-string<Model>
-     */
-    private static function relatedModel(string $key): string
-    {
-        $model = config('affiliate-network.models.' . $key);
-
-        return is_string($model) && $model !== '' ? $model : Model::class;
     }
 }
