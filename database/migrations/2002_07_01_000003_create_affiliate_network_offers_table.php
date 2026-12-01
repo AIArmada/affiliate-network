@@ -47,9 +47,6 @@ return new class extends Migration
             $table->string('source_checksum', 64)->nullable();
             $table->string('creatives_checksum', 64)->nullable();
             $table->timestampTz('last_synced_at')->nullable();
-            // manual: hand-written offer. mirrored: imported from a merchant
-            // catalog; sync refreshes the rate block wholesale, and an
-            // operator rate edit flips the offer back to manual.
             $table->string('source', 16)->default('manual')->index();
             $table->unsignedInteger('network_fee_bp')->nullable();
 

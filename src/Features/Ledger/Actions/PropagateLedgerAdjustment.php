@@ -50,8 +50,6 @@ final readonly class PropagateLedgerAdjustment
             }
         }
 
-        // An unpaid positive correction may precede a refund. Do not
-        // overdraw the posted merchant root; retry when that correction settles.
         if ($adjustment->revenue_minor < 0 || $adjustment->payout_minor < 0) {
             $postedAdjustments = NetworkConversionLeg::query()->withoutGlobalScopes()
                 ->where('parent_leg_id', $root->getKey())->where('status', LegStatus::Posted)

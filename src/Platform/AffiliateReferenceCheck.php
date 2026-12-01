@@ -15,8 +15,6 @@ final class AffiliateReferenceCheck
             throw new LogicException('Network affiliate removal checks require a shared database connection.');
         }
 
-        // Merchant-side records may not be visible to the affiliate's owner.
-        // Return existence only, restricted to the already authorized affiliate ID.
         return $model->newQueryWithoutScopes()->where('affiliate_id', $affiliateId)->exists();
     }
 }

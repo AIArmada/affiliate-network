@@ -47,8 +47,6 @@ class AffiliateOfferLinkFactory extends Factory
 
     public function configure(): static
     {
-        // Every offer link uses a public tracked URL: slugs and attribution
-        // parameters come from links.
         return $this->afterCreating(function (AffiliateOfferLink $link): void {
             $tracked = CreateLink::run([
                 'name' => sprintf('Factory offer link %s', mb_substr((string) $link->getKey(), 0, 8)),
@@ -220,7 +218,6 @@ class AffiliateOfferLinkFactory extends Factory
 
             $tracked = $this->trackedLink($link);
 
-            // Core attribution parameters win over custom ones.
             $tracked = UpdateLink::run($tracked, [
                 'parameters' => array_merge(
                     $custom,
