@@ -19,7 +19,6 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\MorphTo;
 use OwenIt\Auditing\Contracts\Auditable;
 use Throwable;
 
@@ -95,14 +94,6 @@ class AffiliateSite extends Model implements Auditable
         $prefix = config('affiliate-network.database.table_prefix', 'affiliate_network_');
 
         return $tables['sites'] ?? $prefix . 'sites';
-    }
-
-    /**
-     * @return MorphTo<Model, $this>
-     */
-    public function owner(): MorphTo
-    {
-        return $this->morphTo('owner');
     }
 
     /**
@@ -189,6 +180,11 @@ class AffiliateSite extends Model implements Auditable
 
     public function toRecord(): SiteRecord
     {
+        $config = static::ownerScopeConfig();
+        $attributes = $this->getAttributes();
+        $ownerType = $attributes[$config->ownerTypeColumn] ?? null;
+        $ownerId = $attributes[$config->ownerIdColumn] ?? null;
+
         return new SiteRecord(
             id: (string) $this->getKey(),
             name: (string) $this->name,
@@ -205,8 +201,8 @@ class AffiliateSite extends Model implements Auditable
             budgetCurrency: $this->budget_currency,
             monthlySpendCapMinor: $this->monthly_spend_cap_minor,
             requireSettledForPayout: (bool) $this->require_settled_for_payout,
-            ownerType: $this->owner_type,
-            ownerId: $this->owner_id,
+            ownerType: $ownerType === null ? null : (string) $ownerType,
+            ownerId: $ownerId === null || is_int($ownerId) ? $ownerId : (string) $ownerId,
         );
     }
 }

@@ -37,16 +37,16 @@ trait ScopesByBelongsToOwner
     public static function bootScopesByBelongsToOwner(): void
     {
         static::addGlobalScope(ScopesByBelongsToOwner::class, function (Builder $builder): void {
-            $config = OwnerScopeConfigFactory::fromConfig(static::ownerTableConfigKey());
-
-            if (! $config->enabled) {
-                return;
-            }
-
             $model = $builder->getModel();
             $source = self::affiliateOwnerTable();
 
             if ($source !== null) {
+                $config = OwnerScopeConfigFactory::fromConfig(static::ownerTableConfigKey());
+
+                if (! $config->enabled) {
+                    return;
+                }
+
                 $query = self::affiliateOwnerQuery($model, $source, $config);
                 $query->select([self::affiliateKeyExpression($model, $source)]);
                 $builder->whereIn($model->qualifyColumn('affiliate_id'), $query);
@@ -58,6 +58,12 @@ trait ScopesByBelongsToOwner
 
             if ($relation === null) {
                 throw new RuntimeException(sprintf('No owner relation is configured for %s.', $builder->getModel()::class));
+            }
+
+            $config = self::relatedOwnerScopeConfig($model, $relation);
+
+            if (! $config->enabled) {
+                return;
             }
 
             $builder->whereHas($relation, function (Builder $query) use ($config): void {
@@ -83,12 +89,6 @@ trait ScopesByBelongsToOwner
 
     protected static function effectiveOwnerRelation(Model $model): ?string
     {
-        $config = OwnerScopeConfigFactory::fromConfig(static::ownerTableConfigKey());
-
-        if (! $config->enabled) {
-            return null;
-        }
-
         $primary = static::ownerViaRelation();
 
         if (self::relationUsesHasOwner($model, $primary)) {
@@ -176,6 +176,17 @@ trait ScopesByBelongsToOwner
         return in_array(HasOwner::class, class_uses_recursive($related), true);
     }
 
+    private static function relatedOwnerScopeConfig(Model $model, string $relation): OwnerScopeConfig
+    {
+        $related = self::relatedModelThrough($model, $relation);
+
+        if ($related === null) {
+            throw new RuntimeException(sprintf('No owner relation is configured for %s.', $model::class));
+        }
+
+        return OwnerScopeConfigFactory::forModelClass($related::class);
+    }
+
     private static function relatedModelThrough(Model $model, string $relation): ?Model
     {
         $current = $model;
@@ -199,16 +210,14 @@ trait ScopesByBelongsToOwner
 
     private static function assertOwnerRelationAccessible(Model $model): void
     {
-        $config = OwnerScopeConfigFactory::fromConfig(static::ownerTableConfigKey());
-
-        if (! $config->enabled) {
-            return;
-        }
-
         $source = self::affiliateOwnerTable();
 
         if ($source !== null) {
-            self::assertAffiliateOwnerAccessible($model, $source, $config);
+            $config = OwnerScopeConfigFactory::fromConfig(static::ownerTableConfigKey());
+
+            if ($config->enabled) {
+                self::assertAffiliateOwnerAccessible($model, $source, $config);
+            }
 
             return;
         }
@@ -217,6 +226,12 @@ trait ScopesByBelongsToOwner
 
         if ($relation === null) {
             throw new RuntimeException(sprintf('No owner relation is configured for %s.', $model::class));
+        }
+
+        $config = self::relatedOwnerScopeConfig($model, $relation);
+
+        if (! $config->enabled) {
+            return;
         }
 
         $segments = explode('.', $relation);

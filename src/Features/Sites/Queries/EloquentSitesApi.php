@@ -10,7 +10,6 @@ use AIArmada\AffiliateNetwork\Features\Sites\Actions\AdjustMerchantPrepaidBalanc
 use AIArmada\AffiliateNetwork\Features\Sites\Actions\RecordSiteSyncStatus;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SiteRecord;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
-use AIArmada\AffiliateNetwork\Features\Sites\Models\AffiliateSite;
 use LogicException;
 
 final class EloquentSitesApi implements SitesApi
@@ -33,7 +32,7 @@ final class EloquentSitesApi implements SitesApi
 
     public function lockSiteUnscoped(string $siteId, int $connectionId): ?SiteRecord
     {
-        $query = AffiliateSite::query()->withoutGlobalScopes();
+        $query = $this->lookup->siteModel()::query()->withoutGlobalScopes();
         $connection = $query->getConnection();
 
         if (spl_object_id($connection) !== $connectionId || $connection->transactionLevel() === 0) {
@@ -70,6 +69,6 @@ final class EloquentSitesApi implements SitesApi
 
     public function countVerifiedSitesUnscoped(): int
     {
-        return AffiliateSite::query()->withoutOwnerScope()->where('status', SiteStatus::Verified)->count();
+        return $this->lookup->siteModel()::query()->withoutOwnerScope()->where('status', SiteStatus::Verified)->count();
     }
 }
