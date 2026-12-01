@@ -11,6 +11,7 @@ use AIArmada\Affiliates\Contracts\MerchantIdentity;
 use AIArmada\Affiliates\Data\MerchantAffiliate;
 use AIArmada\Affiliates\Features\Identity\Api\AffiliateAccessGuard;
 use AIArmada\CommerceSupport\Data\OwnerTableReference;
+use AIArmada\CommerceSupport\Support\OwnerScopeConfigFactory;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Str;
@@ -40,7 +41,7 @@ final class AffiliatesIdentityDriver implements AffiliateIdentityResolver
 
     public function findAccessible(string $affiliateId): ?NetworkAffiliate
     {
-        if (! config('affiliates.owner.enabled', false)) {
+        if (! OwnerScopeConfigFactory::fromConfig('affiliates.owner')->enabled) {
             return $this->find($affiliateId);
         }
 
@@ -53,7 +54,7 @@ final class AffiliatesIdentityDriver implements AffiliateIdentityResolver
     {
         $codes = $this->merchants->accessibleCodes($affiliateIds);
 
-        if (config('affiliates.owner.enabled', false)) {
+        if (OwnerScopeConfigFactory::fromConfig('affiliates.owner')->enabled) {
             return $codes;
         }
 

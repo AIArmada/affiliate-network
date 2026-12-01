@@ -10,6 +10,7 @@ use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\CommerceSupport\Support\OwnerContext;
+use AIArmada\CommerceSupport\Support\OwnerScopeConfigFactory;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -34,7 +35,7 @@ final class GenerateMerchantStatement
                         throw new InvalidArgumentException('Merchant statement site does not exist.');
                     }
 
-                    if (config('affiliate-network.owner.enabled', false)) {
+                    if (OwnerScopeConfigFactory::fromConfig('affiliate-network.owner')->enabled) {
                         $owner = OwnerContext::resolve();
                         OwnerContext::assertResolvedOrExplicitGlobal($owner);
 

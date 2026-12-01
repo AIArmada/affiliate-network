@@ -9,6 +9,7 @@ use AIArmada\AffiliateNetwork\Features\Ledger\Actions\GenerateMerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\IssueMerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\CommerceSupport\Support\OwnerContext;
+use AIArmada\CommerceSupport\Support\OwnerScopeConfigFactory;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
@@ -48,7 +49,7 @@ final class GenerateMerchantStatementsCommand extends Command
             ->orderBy('legs.site_id')
             ->orderBy('legs.commission_currency');
 
-        $ownerEnabled = (bool) config('affiliate-network.owner.enabled', false);
+        $ownerEnabled = OwnerScopeConfigFactory::fromConfig('affiliate-network.owner')->enabled;
         $currentOwner = OwnerContext::resolve();
 
         if ($ownerEnabled && $currentOwner !== null) {

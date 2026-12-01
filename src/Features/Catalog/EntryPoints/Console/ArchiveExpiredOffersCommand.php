@@ -34,9 +34,7 @@ final class ArchiveExpiredOffersCommand extends Command
         }
 
         /** @var class-string<Model> $siteModel */
-        $runner = new OwnerBatchRunner($siteModel, [
-            'enabled' => 'affiliate-network.owner.enabled',
-        ]);
+        $runner = new OwnerBatchRunner($siteModel, 'affiliate-network.owner');
 
         $results = $runner->forEach(static fn (): array => [
             'archived' => $archiveExpiredOffers->execute($threshold, $dryRun),

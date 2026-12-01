@@ -28,10 +28,7 @@ final class ReconcileNetworkLedgerCommand extends Command
             return self::FAILURE;
         }
 
-        $runner = new OwnerBatchRunner($offerModel, [
-            'enabled' => 'affiliate-network.owner.enabled',
-            'include_global' => 'affiliate-network.owner.include_global',
-        ]);
+        $runner = new OwnerBatchRunner($offerModel, 'affiliate-network.owner');
 
         $offerId = $this->option('offer') ?? '';
 
