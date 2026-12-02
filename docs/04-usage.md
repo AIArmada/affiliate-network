@@ -664,7 +664,7 @@ use AIArmada\AffiliateNetwork\Data\OfferDiscoveryFilter;
 use AIArmada\AffiliateNetwork\Features\Catalog\Queries\OfferDiscoveryQuery;
 use AIArmada\AffiliateNetwork\Features\Catalog\Queries\OfferMetricsQuery;
 
-$offers = app(OfferDiscoveryQuery::class)->execute(new OfferDiscoveryFilter(
+$page = app(OfferDiscoveryQuery::class)->execute(new OfferDiscoveryFilter(
     categoryId: $categoryId,
     search: 'summer',
     currency: 'USD',
@@ -676,8 +676,11 @@ $offers = app(OfferDiscoveryQuery::class)->execute(new OfferDiscoveryFilter(
     device: 'mobile',
     sort: 'epc',          // featured | newest | highest_rate | epc | conversion_rate
     perPage: 24,
+    cursor: $cursor,      // null for the first page; use the previous nextCursor thereafter
 ));
 
+$offers = $page->offers;
+$nextCursor = $page->nextCursor;
 $metrics = app(OfferMetricsQuery::class)->forOffer($offers[0], windowDays: 30);
 // OfferPerformanceMetrics: clicks, conversions, reversedConversions,
 // revenueMinor, payoutMinor, conversionRate, reversalRate, epcMinor,

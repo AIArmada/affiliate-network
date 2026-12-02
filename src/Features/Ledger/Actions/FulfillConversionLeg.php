@@ -13,7 +13,6 @@ use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLegOwnerQuery;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\CommerceSupport\Support\OwnerContext;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 final class FulfillConversionLeg
@@ -45,7 +44,7 @@ final class FulfillConversionLeg
 
     private function fulfill(string $legId, ?string $reference, bool $deferIfIneligible = false): NetworkConversionLeg
     {
-        return DB::transaction(function () use ($legId, $reference, $deferIfIneligible): NetworkConversionLeg {
+        return (new NetworkConversionLeg)->getConnection()->transaction(function () use ($legId, $reference, $deferIfIneligible): NetworkConversionLeg {
             $leg = NetworkConversionLeg::query()
                 ->withoutGlobalScopes()
                 ->whereKey($legId)
@@ -128,10 +127,12 @@ final class FulfillConversionLeg
         if ($result->receipt !== null) {
             $metadata['fulfilled'] = $result->receipt->toArray();
 
-            $leg->forceFill([
+            if (! $leg->forceFill([
                 'fulfilled_at' => $result->receipt->fulfilledAt,
                 'metadata' => $metadata,
-            ])->save();
+            ])->save()) {
+                throw new RuntimeException('Conversion leg fulfillment receipt persistence was cancelled.');
+            }
 
             return;
         }
@@ -144,6 +145,8 @@ final class FulfillConversionLeg
             $metadata['unfulfillable'] = $reason;
         }
 
-        $leg->forceFill(['metadata' => $metadata])->save();
+        if (! $leg->forceFill(['metadata' => $metadata])->save()) {
+            throw new RuntimeException('Conversion leg fulfillment outcome persistence was cancelled.');
+        }
     }
 }

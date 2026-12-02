@@ -12,7 +12,6 @@ use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\CommerceSupport\Support\OwnerContext;
-use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 final class RecordNetworkConversion
@@ -56,7 +55,7 @@ final class RecordNetworkConversion
         $identity = $this->identities->find($affiliateId);
         $owner = $identity === null
             ? null
-            : OwnerContext::fromTypeAndId($identity->ownerType, $identity->ownerId);
+            : OwnerContext::fromTypeAndIdOrFail($identity->ownerType, $identity->ownerId);
 
         return OwnerContext::withOwner($owner, fn (): NetworkConversionLeg => $this->record(
             offerId: $offerId,
@@ -103,7 +102,7 @@ final class RecordNetworkConversion
         ?string $channel,
         ?string $device,
     ): NetworkConversionLeg {
-        $leg = DB::transaction(function () use (
+        $leg = (new NetworkConversionLeg)->getConnection()->transaction(function () use (
             $offerId,
             $affiliateId,
             $revenueMinor,

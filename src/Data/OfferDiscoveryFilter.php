@@ -18,5 +18,6 @@ final readonly class OfferDiscoveryFilter
         public ?string $device = null,
         public string $sort = 'featured',
         public int $perPage = 20,
+        public ?string $cursor = null,
     ) {}
 }

@@ -83,7 +83,7 @@ $leg = app(RecordNetworkConversion::class)->execute(
 5. **Outbound creator postbacks + sub IDs** — `ConfigureCreatorPostback`, `EnqueueCreatorPostbacks`; `{sub1}`/`{sub2}`/`{sub3}` macros and HMAC-SHA256 signatures.
 6. **Caps + fallback redirects** — conversion/payout caps and `offer.fallback_url`/`fallback_offer_id`/`links.default_fallback_url`.
 7. **Adjustments + multi-event CPA** — `AdjustConversionLeg` and `offer.event_rates` keyed by `event_type`.
-8. **Discovery + metrics** — `OfferDiscoveryQuery::execute(new OfferDiscoveryFilter(...))`, `OfferMetricsQuery::forOffer($record)`.
+8. **Discovery + metrics** — `OfferDiscoveryQuery::execute(new OfferDiscoveryFilter(...)) → OfferDiscoveryPage (offers, nextCursor)`, `OfferMetricsQuery::forOffer($record)`.
 9. **Restrictions + promotions** — `offer.restrictions` + `offer.active_promotions` evaluated at posting.
 
 ## Owner-scoping rules

@@ -62,7 +62,7 @@ final class PostConversionLeg
 
         if ($existing instanceof NetworkConversionLeg) {
             $resolvedSiteId = $siteId ?? $this->catalog->findOfferUnscoped($offerId)?->siteId;
-            $this->assertReplayMatches($existing, $affiliateId, $offerId, $resolvedSiteId, $eventType, $revenueMinor);
+            $this->assertReplayMatches($existing, $affiliateId, $offerId, $resolvedSiteId, $eventType, $revenueMinor, $currency);
 
             return $existing;
         }
@@ -85,7 +85,7 @@ final class PostConversionLeg
                 $existing = $this->findByIdempotencyKey($idempotencyKey);
 
                 if ($existing instanceof NetworkConversionLeg) {
-                    $this->assertReplayMatches($existing, $affiliateId, $offerId, $resolvedSiteId, $eventType, $revenueMinor);
+                    $this->assertReplayMatches($existing, $affiliateId, $offerId, $resolvedSiteId, $eventType, $revenueMinor, $currency);
 
                     return $existing;
                 }
@@ -168,7 +168,7 @@ final class PostConversionLeg
             }
 
             $resolvedSiteId = $siteId ?? $this->catalog->findOfferUnscoped($offerId)?->siteId;
-            $this->assertReplayMatches($existing, $affiliateId, $offerId, $resolvedSiteId, $eventType, $revenueMinor);
+            $this->assertReplayMatches($existing, $affiliateId, $offerId, $resolvedSiteId, $eventType, $revenueMinor, $currency);
 
             return $existing;
         }
@@ -176,13 +176,14 @@ final class PostConversionLeg
         return $leg;
     }
 
-    private function assertReplayMatches(NetworkConversionLeg $existing, string $affiliateId, string $offerId, ?string $resolvedSiteId, string $eventType, int $revenueMinor): void
+    private function assertReplayMatches(NetworkConversionLeg $existing, string $affiliateId, string $offerId, ?string $resolvedSiteId, string $eventType, int $revenueMinor, ?string $currency): void
     {
         if ($existing->affiliate_id !== $affiliateId
             || $existing->offer_id !== $offerId
             || $existing->site_id !== $resolvedSiteId
             || $existing->event_type !== $eventType
-            || $existing->revenue_minor !== max(0, $revenueMinor)) {
+            || $existing->revenue_minor !== max(0, $revenueMinor)
+            || $existing->revenue_currency !== ($currency === null ? null : mb_strtoupper($currency))) {
             throw new InvalidArgumentException('Conversion idempotency key is already bound to different terms.');
         }
     }

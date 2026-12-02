@@ -5,13 +5,18 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Features\Catalog\Queries;
 
 use AIArmada\AffiliateNetwork\Data\OfferDiscoveryFilter;
+use AIArmada\AffiliateNetwork\Data\OfferDiscoveryPage;
 use AIArmada\AffiliateNetwork\Data\OfferStatus;
 use AIArmada\AffiliateNetwork\Data\OfferVisibility;
 use AIArmada\AffiliateNetwork\Data\RestrictionContext;
-use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCategory;
+use AIArmada\CommerceSupport\Support\LikeSearch;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+use JsonException;
 
 final class OfferDiscoveryQuery
 {
@@ -20,25 +25,33 @@ final class OfferDiscoveryQuery
         private readonly OfferMetricsQuery $metrics,
     ) {}
 
-    /**
-     * @return list<OfferRecord>
-     */
-    public function execute(OfferDiscoveryFilter $filter): array
+    public function execute(OfferDiscoveryFilter $filter): OfferDiscoveryPage
     {
+        if ($filter->perPage < 1 || $filter->perPage > 100 || ! in_array($filter->sort, ['featured', 'newest', 'highest_rate', 'epc', 'conversion_rate'], true)) {
+            throw new InvalidArgumentException('Invalid discovery page size or sort.');
+        }
+
+        $cursor = $this->decodeCursor($filter);
+        $now = CarbonImmutable::now();
         $query = AffiliateOffer::query()
             ->withoutGlobalScopes()
             ->where('status', OfferStatus::Published)
             ->where('visibility', OfferVisibility::Public)
-            ->whereSiteVerified();
+            ->whereSiteVerified()
+            ->where('published_at', '<=', $now)
+            ->where(fn (Builder $builder) => $builder->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
+            ->where(fn (Builder $builder) => $builder->whereNull('ends_at')->orWhere('ends_at', '>=', $now))
+            ->where(fn (Builder $builder) => $builder->whereNull('archived_at')->orWhere('archived_at', '>=', $now));
 
         if ($filter->categoryId !== null && $filter->categoryId !== '') {
             $query->whereIn('category_id', $this->descendantCategoryIds($filter->categoryId));
         }
 
         if ($filter->search !== null && mb_trim($filter->search) !== '') {
-            $term = '%' . mb_trim($filter->search) . '%';
+            $term = LikeSearch::contains(mb_trim($filter->search));
             $query->where(function (Builder $builder) use ($term): void {
-                $builder->where('name', 'like', $term)->orWhere('description', 'like', $term);
+                LikeSearch::whereLike($builder, 'name', $term);
+                LikeSearch::orWhereLike($builder, 'description', $term);
             });
         }
 
@@ -61,6 +74,16 @@ final class OfferDiscoveryQuery
             $query->where('is_featured', $filter->featured);
         }
 
+        $context = new RestrictionContext(
+            country: $filter->country,
+            channel: $filter->channel,
+            device: $filter->device,
+        );
+
+        if (in_array($filter->sort, ['epc', 'conversion_rate'], true)) {
+            return $this->metricPage($query, $filter, $context, $cursor, $now->subDays(30));
+        }
+
         if ($filter->sort === 'highest_rate') {
             $query->orderByDesc('rate_base_bp');
         } elseif ($filter->sort === 'newest') {
@@ -69,28 +92,130 @@ final class OfferDiscoveryQuery
             $query->orderByDesc('is_featured')->orderByDesc('published_at');
         }
 
-        $offers = $query
-            ->limit(max(1, $filter->perPage) * 5)
-            ->get()
-            ->map(static fn (AffiliateOffer $offer): OfferRecord => $offer->toRecord())
-            ->all();
+        $offers = [];
+        $afterCursor = $cursor === null;
 
-        $context = new RestrictionContext(
-            country: $filter->country,
-            channel: $filter->channel,
-            device: $filter->device,
-        );
+        foreach ($query->orderBy('id')->lazy(200) as $model) {
+            $offer = $model->toRecord();
 
-        $offers = array_values(array_filter(
-            $offers,
-            fn (OfferRecord $offer): bool => $this->restrictions->evaluate($offer, $context) === null,
-        ));
+            if (! $afterCursor) {
+                $afterCursor = $offer->id === $cursor['id'];
 
-        if (in_array($filter->sort, ['epc', 'conversion_rate'], true)) {
-            $offers = $this->sortByMetric($offers, $filter->sort);
+                continue;
+            }
+
+            if ($this->restrictions->evaluate($offer, $context) !== null) {
+                continue;
+            }
+
+            $offers[] = $offer;
+
+            if (count($offers) > $filter->perPage) {
+                break;
+            }
         }
 
-        return array_slice($offers, 0, max(1, $filter->perPage));
+        if (! $afterCursor) {
+            throw new InvalidArgumentException('The discovery cursor no longer matches an offer.');
+        }
+
+        $hasMore = count($offers) > $filter->perPage;
+        $offers = array_slice($offers, 0, $filter->perPage);
+
+        return new OfferDiscoveryPage(
+            offers: $offers,
+            nextCursor: $hasMore ? $this->encodeCursor($filter, $offers[count($offers) - 1]->id, null) : null,
+        );
+    }
+
+    /**
+     * @param  Builder<AffiliateOffer>  $query
+     * @param  array{id: string, score: float|null}|null  $cursor
+     */
+    private function metricPage(Builder $query, OfferDiscoveryFilter $filter, RestrictionContext $context, ?array $cursor, CarbonImmutable $since): OfferDiscoveryPage
+    {
+        $ranked = [];
+
+        foreach ($query->lazyById(200)->chunk(200) as $batch) {
+            $eligible = [];
+
+            foreach ($batch as $model) {
+                $offer = $model->toRecord();
+
+                if ($this->restrictions->evaluate($offer, $context) === null) {
+                    $eligible[] = $offer;
+                }
+            }
+
+            $scores = $this->metrics->rankingScores($eligible, $filter->sort, $since);
+
+            foreach ($eligible as $offer) {
+                $score = $scores[$offer->id];
+
+                if ($cursor !== null && ($score > $cursor['score'] || ($score === $cursor['score'] && strcmp($offer->id, $cursor['id']) <= 0))) {
+                    continue;
+                }
+
+                $ranked[] = ['offer' => $offer, 'score' => $score];
+            }
+
+            usort($ranked, static fn (array $a, array $b): int => ($b['score'] <=> $a['score']) ?: strcmp($a['offer']->id, $b['offer']->id));
+            $ranked = array_slice($ranked, 0, $filter->perPage + 1);
+        }
+
+        $hasMore = count($ranked) > $filter->perPage;
+        $ranked = array_slice($ranked, 0, $filter->perPage);
+        $last = $ranked[count($ranked) - 1] ?? null;
+
+        return new OfferDiscoveryPage(
+            offers: array_column($ranked, 'offer'),
+            nextCursor: $hasMore && $last !== null ? $this->encodeCursor($filter, $last['offer']->id, $last['score']) : null,
+        );
+    }
+
+    private function encodeCursor(OfferDiscoveryFilter $filter, string $id, ?float $score): string
+    {
+        return base64_encode(json_encode(['sort' => $filter->sort, 'id' => $id, 'score' => $score], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION));
+    }
+
+    /** @return array{id: string, score: float|null}|null */
+    private function decodeCursor(OfferDiscoveryFilter $filter): ?array
+    {
+        if ($filter->cursor === null) {
+            return null;
+        }
+
+        $decoded = base64_decode($filter->cursor, true);
+
+        if ($decoded === false || mb_strlen($decoded, '8bit') > 512) {
+            throw new InvalidArgumentException('Invalid discovery cursor.');
+        }
+
+        try {
+            $cursor = json_decode($decoded, true, 8, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Invalid discovery cursor.', 0, $exception);
+        }
+
+        $metric = in_array($filter->sort, ['epc', 'conversion_rate'], true);
+
+        if (! is_array($cursor)
+            || ($cursor['sort'] ?? null) !== $filter->sort
+            || ! is_string($cursor['id'] ?? null)
+            || ! Str::isUuid($cursor['id'])
+            || ! array_key_exists('score', $cursor)
+            || ($metric && (! is_float($cursor['score']) && ! is_int($cursor['score'])))
+            || (! $metric && $cursor['score'] !== null)) {
+            throw new InvalidArgumentException('Invalid discovery cursor.');
+        }
+
+        $score = $metric ? (float) $cursor['score'] : null;
+
+        if ($score !== null && ! is_finite($score)) {
+            throw new InvalidArgumentException('Invalid discovery cursor.');
+        }
+
+        return ['id' => mb_strtolower($cursor['id']), 'score' => $score];
     }
 
     /**
@@ -120,30 +245,5 @@ final class OfferDiscoveryQuery
         }
 
         return $ids;
-    }
-
-    /**
-     * @param  list<OfferRecord>  $offers
-     * @return list<OfferRecord>
-     */
-    private function sortByMetric(array $offers, string $sort): array
-    {
-        $metrics = $this->metrics->batch($offers);
-
-        usort($offers, static function (OfferRecord $a, OfferRecord $b) use ($metrics, $sort): int {
-            $left = $metrics[$a->id] ?? null;
-            $right = $metrics[$b->id] ?? null;
-
-            $leftValue = $sort === 'epc'
-                ? (float) ($left->epcMinor ?? 0.0)
-                : (float) ($left->conversionRate ?? 0.0);
-            $rightValue = $sort === 'epc'
-                ? (float) ($right->epcMinor ?? 0.0)
-                : (float) ($right->conversionRate ?? 0.0);
-
-            return $rightValue <=> $leftValue;
-        });
-
-        return $offers;
     }
 }

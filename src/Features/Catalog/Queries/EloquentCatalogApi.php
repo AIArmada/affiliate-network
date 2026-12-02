@@ -60,6 +60,7 @@ final class EloquentCatalogApi implements CatalogApi
     {
         return AffiliateOfferCreative::query()
             ->withoutGlobalScopes()
+            ->with('media')
             ->whereKey($creativeId)
             ->first()
             ?->toRecord();

@@ -12,11 +12,12 @@ use AIArmada\AffiliateNetwork\Exceptions\AffiliatesNotInstalled;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SiteRecord;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
+use AIArmada\CommerceSupport\Support\AbsoluteHttpUrl;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 final class SyncSiteOffers
@@ -33,7 +34,7 @@ final class SyncSiteOffers
      */
     public function execute(SiteRecord $site, ?string $programId = null): array
     {
-        $owner = OwnerContext::fromTypeAndId($site->ownerType, $site->ownerId);
+        $owner = OwnerContext::fromTypeAndIdOrFail($site->ownerType, $site->ownerId);
 
         return OwnerContext::withOwner($owner, function () use ($site, $programId): array {
             return $programId !== null && $programId !== ''
@@ -64,7 +65,7 @@ final class SyncSiteOffers
             }
 
             try {
-                $result = DB::transaction(fn (): string => $this->syncSubject($site, $snapshot, $subject, $source, $existingBySubject));
+                $result = (new AffiliateOffer)->getConnection()->transaction(fn (): string => $this->syncSubject($site, $snapshot, $subject, $source, $existingBySubject));
             } catch (Throwable $exception) {
                 Log::warning('affiliate-network.sync.subject_failed', [
                     'site_id' => $site->id,
@@ -215,7 +216,9 @@ final class SyncSiteOffers
             }
 
             $this->syncCreatives->execute($existing, $creatives);
-            $existing->forceFill(['creatives_checksum' => $creativesChecksum])->save();
+            if (! $existing->forceFill(['creatives_checksum' => $creativesChecksum])->save()) {
+                throw new RuntimeException('Offer creative checksum persistence was cancelled.');
+            }
 
             return 'updated';
         }
@@ -294,23 +297,7 @@ final class SyncSiteOffers
 
     private function absoluteHttpUrl(mixed $url): ?string
     {
-        if (! is_string($url) || $url === '') {
-            return null;
-        }
-
-        if (filter_var($url, FILTER_VALIDATE_URL) === false) {
-            return null;
-        }
-
-        $scheme = parse_url($url, PHP_URL_SCHEME);
-
-        if (! is_string($scheme)) {
-            return null;
-        }
-
-        $scheme = mb_strtolower($scheme);
-
-        return in_array($scheme, ['http', 'https'], true) ? $url : null;
+        return AbsoluteHttpUrl::normalize(is_string($url) ? $url : null);
     }
 
     /**

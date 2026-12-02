@@ -134,7 +134,7 @@ result is auto-approved.
 
 | Query | Method |
 |---|---|
-| `OfferDiscoveryQuery` | `execute(OfferDiscoveryFilter $filter): list<OfferRecord>` |
+| `OfferDiscoveryQuery` | `execute(OfferDiscoveryFilter $filter): OfferDiscoveryPage` |
 | `OfferMetricsQuery` | `forOffer(OfferRecord $offer, int $windowDays = 30): OfferPerformanceMetrics`; `batch(array $offers, int $windowDays = 30): array<string, OfferPerformanceMetrics>` |
 | `CreatorBalancesQuery` | `for(string $affiliateId): array<string, CreatorBalanceSummary>` |
 | `LedgerReconciliationQuery` | `reconcileLink(string $linkId): array`; `reconcileOffer(string $offerId): array`; `computeCounters(string $linkId): array` |

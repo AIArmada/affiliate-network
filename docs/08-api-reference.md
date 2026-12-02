@@ -41,8 +41,10 @@ All DTOs are `final readonly`.
 new OfferDiscoveryFilter(
     categoryId: null, search: null, currency: null, minRateBp: null,
     requiresApproval: null, featured: null, country: null, channel: null,
-    device: null, sort: 'featured', perPage: 20,
+    device: null, sort: 'featured', perPage: 20, cursor: null,
 );
+
+new OfferDiscoveryPage(offers: array, nextCursor: ?string);
 
 new OfferPerformanceMetrics(
     offerId: string, clicks: int, conversions: int, reversedConversions: int,

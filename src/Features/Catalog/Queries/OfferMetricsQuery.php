@@ -26,6 +26,32 @@ final class OfferMetricsQuery
 
     /**
      * @param  list<OfferRecord>  $offers
+     * @return array<string, float>
+     */
+    public function rankingScores(array $offers, string $sort, CarbonImmutable $since): array
+    {
+        if ($offers === []) {
+            return [];
+        }
+
+        $ids = array_map(static fn (OfferRecord $offer): string => $offer->id, $offers);
+        $linkTotals = $this->attribution->offerLinkTotals($ids);
+        $legMetrics = $this->ledger->offerConversionMetrics($ids, $since);
+        $scores = [];
+
+        foreach ($ids as $id) {
+            $clicks = $linkTotals[$id]['clicks'] ?? 0;
+            $value = $sort === 'epc'
+                ? ($legMetrics[$id]['payout_minor'] ?? 0)
+                : ($legMetrics[$id]['conversions'] ?? 0);
+            $scores[$id] = self::rate($value, $clicks, $sort === 'epc' ? 2 : 4);
+        }
+
+        return $scores;
+    }
+
+    /**
+     * @param  list<OfferRecord>  $offers
      * @return array<string, OfferPerformanceMetrics>
      */
     public function batch(array $offers, int $windowDays = 30): array
@@ -58,14 +84,19 @@ final class OfferMetricsQuery
                 reversedConversions: $reversed,
                 revenueMinor: max(0, $totals['revenue_minor']),
                 payoutMinor: $legs['payout_minor'],
-                conversionRate: $clicks > 0 ? round($conversions / $clicks, 4) : 0.0,
+                conversionRate: self::rate($conversions, $clicks, 4),
                 reversalRate: $conversions > 0 ? round($reversed / $conversions, 4) : 0.0,
-                epcMinor: $clicks > 0 ? round($legs['payout_minor'] / $clicks, 2) : 0.0,
+                epcMinor: self::rate($legs['payout_minor'], $clicks, 2),
                 avgApprovalHours: $this->enrollments->averageApprovalHoursForOffer($offer->id, $since),
                 currency: mb_strtoupper((string) ($offer->currency ?? config('affiliate-network.currency.default', 'MYR'))),
             );
         }
 
         return $metrics;
+    }
+
+    private static function rate(int $numerator, int $denominator, int $precision): float
+    {
+        return $denominator > 0 ? round($numerator / $denominator, $precision) : 0.0;
     }
 }

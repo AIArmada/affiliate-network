@@ -9,7 +9,6 @@ use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Illuminate\Database\Eloquent\Model;
-use InvalidArgumentException;
 
 final class ResolveLegOwnerQuery
 {
@@ -37,14 +36,6 @@ final class ResolveLegOwnerQuery
 
     private function fromTuple(?string $ownerType, string | int | null $ownerId): ?Model
     {
-        if ($ownerType === null || $ownerType === '' || $ownerId === null || $ownerId === '') {
-            return null;
-        }
-
-        try {
-            return OwnerContext::fromTypeAndId($ownerType, $ownerId);
-        } catch (InvalidArgumentException) {
-            return null;
-        }
+        return OwnerContext::fromTypeAndIdOrFail($ownerType, $ownerId);
     }
 }

@@ -140,7 +140,7 @@ class AffiliateOfferCreative extends Model implements Auditable, HasMedia
             name: (string) $this->name,
             description: $this->description,
             externalCreativeId: $this->external_creative_id,
-            sourceAssetUrl: $this->source_asset_url,
+            sourceAssetUrl: $this->getAssetUrl(),
             destinationUrl: $this->destination_url,
             width: $this->width,
             height: $this->height,

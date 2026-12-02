@@ -47,7 +47,13 @@ final class CreateCreativeLink
             throw new RuntimeException('Offer site not found.');
         }
 
-        $options['target_url'] = $creative->destinationUrl ?? $offer->landingUrl ?? 'https://' . $site->domain . '/';
+        $defaultTarget = $offer->landingUrl ?? 'https://' . $site->domain . '/';
+        unset($options['target_url']);
+
+        if ($creative->destinationUrl !== null && $creative->destinationUrl !== '' && $creative->destinationUrl !== $defaultTarget) {
+            $options['target_url'] = $creative->destinationUrl;
+        }
+
         $options['metadata'] = array_merge($options['metadata'] ?? [], ['creative_id' => $creative->id]);
 
         return $this->createOfferLink->execute($offer->id, $affiliateId, $options);
