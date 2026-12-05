@@ -12,9 +12,7 @@ return new class extends Migration
     {
         $tablePrefix = config('affiliate-network.database.table_prefix', 'affiliate_network_');
         $tableName = config('affiliate-network.database.tables.offers', $tablePrefix . 'offers');
-        $jsonType = commerce_json_column_type('affiliate-network', 'jsonb');
-
-        Schema::create($tableName, function (Blueprint $table) use ($jsonType): void {
+        Schema::create($tableName, function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('site_id');
             $table->foreignUuid('category_id')->nullable();
@@ -30,15 +28,15 @@ return new class extends Migration
             $table->unsignedInteger('rate_fixed_minor')->nullable();
             $table->string('currency', 3)->nullable();
             $table->unsignedSmallInteger('cookie_days')->nullable();
-            $table->{$jsonType}('volume_tiers')->nullable();
-            $table->{$jsonType}('active_promotions')->nullable();
+            $table->jsonb('volume_tiers')->nullable();
+            $table->jsonb('active_promotions')->nullable();
 
             $table->boolean('is_featured')->default(false);
             $table->boolean('requires_approval')->default(true);
 
             $table->string('landing_url')->nullable();
-            $table->{$jsonType}('restrictions')->nullable();
-            $table->{$jsonType}('metadata')->nullable();
+            $table->jsonb('restrictions')->nullable();
+            $table->jsonb('metadata')->nullable();
 
             $table->string('external_program_id')->nullable()->index();
             $table->string('subject_type', 64)->nullable();
@@ -60,7 +58,7 @@ return new class extends Migration
             $table->string('fallback_url', 2048)->nullable();
             $table->foreignUuid('fallback_offer_id')->nullable()->index();
             $table->boolean('allow_deep_linking')->default(true);
-            $table->{$jsonType}('event_rates')->nullable();
+            $table->jsonb('event_rates')->nullable();
 
             $table->timestampTz('starts_at')->nullable();
             $table->timestampTz('ends_at')->nullable();

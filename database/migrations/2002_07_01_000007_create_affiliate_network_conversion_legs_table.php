@@ -12,9 +12,7 @@ return new class extends Migration
     {
         $tablePrefix = config('affiliate-network.database.table_prefix', 'affiliate_network_');
         $tableName = config('affiliate-network.database.tables.conversion_legs', $tablePrefix . 'conversion_legs');
-        $jsonType = commerce_json_column_type('affiliate-network', 'jsonb');
-
-        Schema::create($tableName, function (Blueprint $table) use ($jsonType): void {
+        Schema::create($tableName, function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('link_id')->nullable()->index();
             $table->foreignUuid('offer_id')->index();
@@ -45,7 +43,7 @@ return new class extends Migration
             $table->string('sub_id_2')->nullable();
             $table->string('sub_id_3')->nullable();
             $table->foreignUuid('statement_id')->nullable()->index();
-            $table->{$jsonType}('metadata')->nullable();
+            $table->jsonb('metadata')->nullable();
             $table->timestampTz('locks_at')->nullable()->index();
             $table->timestampTz('locked_at')->nullable();
             $table->timestampTz('fulfilled_at')->nullable()->index();

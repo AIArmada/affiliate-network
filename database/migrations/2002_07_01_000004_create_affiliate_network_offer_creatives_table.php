@@ -12,9 +12,7 @@ return new class extends Migration
     {
         $tablePrefix = config('affiliate-network.database.table_prefix', 'affiliate_network_');
         $tableName = config('affiliate-network.database.tables.offer_creatives', $tablePrefix . 'offer_creatives');
-        $jsonType = commerce_json_column_type('affiliate-network', 'jsonb');
-
-        Schema::create($tableName, function (Blueprint $table) use ($jsonType): void {
+        Schema::create($tableName, function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('offer_id');
 
@@ -30,7 +28,7 @@ return new class extends Migration
 
             $table->boolean('is_active')->default(true);
             $table->unsignedInteger('sort_order')->default(0);
-            $table->{$jsonType}('metadata')->nullable();
+            $table->jsonb('metadata')->nullable();
 
             $table->timestampsTz();
 

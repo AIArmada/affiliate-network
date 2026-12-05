@@ -217,10 +217,9 @@ inside the current owner context or create the child through the owning action.
 
 ## JSON columns
 
-### PostgreSQL JSON errors
+### PostgreSQL JSONB errors
 
-Set `AFFILIATE_NETWORK_JSON_COLUMN_TYPE=jsonb` (default) or `json` for engines
-without `jsonb`. Never hardcode the type in a migration.
+Ensure the schema was created from the current PostgreSQL migrations.
 
 ## Events
 

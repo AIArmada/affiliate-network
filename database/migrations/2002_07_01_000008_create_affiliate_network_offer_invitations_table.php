@@ -12,9 +12,7 @@ return new class extends Migration
     {
         $tablePrefix = config('affiliate-network.database.table_prefix', 'affiliate_network_');
         $tableName = config('affiliate-network.database.tables.offer_invitations', $tablePrefix . 'offer_invitations');
-        $jsonType = commerce_json_column_type('affiliate-network', 'jsonb');
-
-        Schema::create($tableName, function (Blueprint $table) use ($jsonType): void {
+        Schema::create($tableName, function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('offer_id')->index();
             $table->string('affiliate_id')->nullable()->index();
@@ -24,7 +22,7 @@ return new class extends Migration
             $table->timestampTz('expires_at')->nullable();
             $table->timestampTz('accepted_at')->nullable();
             $table->timestampTz('revoked_at')->nullable();
-            $table->{$jsonType}('metadata')->nullable();
+            $table->jsonb('metadata')->nullable();
             $table->timestampsTz();
         });
     }

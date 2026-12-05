@@ -12,9 +12,7 @@ return new class extends Migration
     {
         $tablePrefix = config('affiliate-network.database.table_prefix', 'affiliate_network_');
         $tableName = config('affiliate-network.database.tables.sites', $tablePrefix . 'sites');
-        $jsonType = commerce_json_column_type('affiliate-network', 'jsonb');
-
-        Schema::create($tableName, function (Blueprint $table) use ($jsonType): void {
+        Schema::create($tableName, function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->nullableMorphs('owner');
 
@@ -38,8 +36,8 @@ return new class extends Migration
             $table->bigInteger('monthly_spend_cap_minor')->nullable();
             $table->boolean('require_settled_for_payout')->default(false);
 
-            $table->{$jsonType}('settings')->nullable();
-            $table->{$jsonType}('metadata')->nullable();
+            $table->jsonb('settings')->nullable();
+            $table->jsonb('metadata')->nullable();
 
             $table->timestampsTz();
 

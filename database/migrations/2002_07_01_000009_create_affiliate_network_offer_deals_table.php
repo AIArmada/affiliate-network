@@ -12,9 +12,7 @@ return new class extends Migration
     {
         $tablePrefix = config('affiliate-network.database.table_prefix', 'affiliate_network_');
         $tableName = config('affiliate-network.database.tables.offer_deals', $tablePrefix . 'offer_deals');
-        $jsonType = commerce_json_column_type('affiliate-network', 'jsonb');
-
-        Schema::create($tableName, function (Blueprint $table) use ($jsonType): void {
+        Schema::create($tableName, function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('offer_id');
             $table->string('affiliate_id');
@@ -22,7 +20,7 @@ return new class extends Migration
             $table->unsignedInteger('rate_fixed_minor')->nullable();
             $table->unsignedInteger('network_fee_bp')->nullable();
             $table->string('currency', 3)->nullable();
-            $table->{$jsonType}('volume_tiers')->nullable();
+            $table->jsonb('volume_tiers')->nullable();
             $table->timestampTz('starts_at')->nullable();
             $table->timestampTz('ends_at')->nullable();
             $table->boolean('is_active')->default(true);

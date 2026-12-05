@@ -12,9 +12,7 @@ return new class extends Migration
     {
         $tablePrefix = config('affiliate-network.database.table_prefix', 'affiliate_network_');
         $tableName = config('affiliate-network.database.tables.merchant_statements', $tablePrefix . 'merchant_statements');
-        $jsonType = commerce_json_column_type('affiliate-network', 'jsonb');
-
-        Schema::create($tableName, function (Blueprint $table) use ($jsonType): void {
+        Schema::create($tableName, function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->nullableMorphs('owner');
             $table->foreignUuid('site_id')->index();
@@ -32,7 +30,7 @@ return new class extends Migration
             $table->timestampTz('due_at')->nullable();
             $table->timestampTz('paid_at')->nullable();
             $table->string('payment_reference')->nullable();
-            $table->{$jsonType}('metadata')->nullable();
+            $table->jsonb('metadata')->nullable();
             $table->timestampsTz();
 
             $table->index(['owner_type', 'owner_id', 'status']);

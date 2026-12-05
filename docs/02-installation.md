@@ -72,9 +72,6 @@ Imported creatives hotlink public merchant assets instead of copying bytes.
 ## Environment Variables
 
 ```env
-# JSON column type (json or jsonb for PostgreSQL)
-AFFILIATE_NETWORK_JSON_COLUMN_TYPE=jsonb
-
 # Multi-tenancy
 AFFILIATE_NETWORK_OWNER_ENABLED=false
 AFFILIATE_NETWORK_OWNER_INCLUDE_GLOBAL=false

@@ -40,7 +40,6 @@ return [
     'database' => [
         'table_prefix' => $tablePrefix,
         'tables' => $tables,
-        'json_column_type' => env('AFFILIATE_NETWORK_JSON_COLUMN_TYPE', 'jsonb'),
     ],
 
     'models' => [
@@ -140,16 +139,13 @@ return [
 |-----|-------------|---------|
 | `table_prefix` | Prefix prepended to every table name | `affiliate_network_` |
 | `tables` | Map of the 13 logical table keys to physical names | see above |
-| `json_column_type` | JSON column type for array columns (`json`/`jsonb`) | `AFFILIATE_NETWORK_JSON_COLUMN_TYPE`, default `jsonb` |
 
 The 13 `tables` keys are: `sites`, `offers`, `offer_categories`,
 `offer_creatives`, `offer_applications`, `offer_invitations`, `offer_deals`,
 `offer_coupons`, `offer_links`, `conversion_legs`, `creator_postbacks`,
 `postback_deliveries`, `merchant_statements`.
 
-`database.json_column_type` is read by every migration that declares an array
-column (`volume_tiers`, `event_rates`, `restrictions`, `metadata`, `settings`,
-`events`, and so on). Never hardcode `json`/`jsonb` elsewhere.
+All database JSON columns use PostgreSQL JSONB.
 
 ### Models
 
@@ -311,6 +307,5 @@ response bodies. This validation cannot be disabled through configuration
 
 ## Verified Defaults
 
-- The default `json_column_type` is `jsonb`; set `AFFILIATE_NETWORK_JSON_COLUMN_TYPE=json` for databases without `jsonb`.
 - The default network fee is `0`; the network ships rate-agnostic until operators set a take-rate.
 - The default locking window is `0`; posted conversions fulfil immediately unless configured.

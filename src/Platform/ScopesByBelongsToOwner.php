@@ -48,7 +48,7 @@ trait ScopesByBelongsToOwner
                 }
 
                 $query = self::affiliateOwnerQuery($model, $source, $config);
-                $query->select([self::affiliateKeyExpression($model, $source)]);
+                $query->select([self::affiliateKeyExpression($source)]);
                 $builder->whereIn($model->qualifyColumn('affiliate_id'), $query);
 
                 return;
@@ -112,16 +112,9 @@ trait ScopesByBelongsToOwner
         return static::ownerViaAffiliateIdentity() ? app(AffiliateIdentityResolver::class)->ownerTable() : null;
     }
 
-    private static function affiliateKeyExpression(Model $model, OwnerTableReference $source): Expression
+    private static function affiliateKeyExpression(OwnerTableReference $source): Expression
     {
-        $connection = $model->getConnection();
-
-        return new IdentifierExpression(match ($connection->getDriverName()) {
-            'pgsql', 'sqlite' => 'CAST(%s AS TEXT)',
-            'mysql', 'mariadb' => 'CAST(%s AS CHAR)',
-            'sqlsrv' => 'CAST(%s AS NVARCHAR(255))',
-            default => '%s',
-        }, [$source->keyColumn]);
+        return new IdentifierExpression('CAST(%s AS TEXT)', [$source->keyColumn]);
     }
 
     private static function affiliateOwnerQuery(Model $model, OwnerTableReference $source, OwnerScopeConfig $config): QueryBuilder
@@ -158,7 +151,7 @@ trait ScopesByBelongsToOwner
 
         $ids = array_values(array_unique($ids));
         $query = self::affiliateOwnerQuery($model, $source, $config);
-        $query->whereIn(self::affiliateKeyExpression($model, $source), $ids);
+        $query->whereIn(self::affiliateKeyExpression($source), $ids);
 
         if ($query->count() !== count($ids)) {
             throw new RuntimeException(sprintf('Cannot create, update, or delete %s without an accessible owner relation.', $model::class));

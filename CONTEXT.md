@@ -59,7 +59,7 @@ keywords:
 - Public seams: `Contracts/{AffiliateIdentityResolver, NetworkLedger, Fulfillment, CatalogReader, DnsResolver, SiteContentClient, SiteVerificationStrategy, CreatorPostbackTransport, NotificationDispatcher}`
 - Drivers: `Drivers/Affiliates/*`, `Drivers/UserKeyIdentityDriver`, `Drivers/HttpCreatorPostbackDriver`, `Drivers/HttpSiteContentDriver`, `Drivers/NativeDnsDriver`, `Drivers/RemoteCatalogHttpDriver`
 - Extensions: `site.verification_strategy` → `DnsVerificationStrategy`, `FileVerificationStrategy`, `MetaTagVerificationStrategy`
-- Config `affiliate-network.php`: `database.{table_prefix,tables,json_column_type}`, `owner`, `currency`, `fees`, `locking`, `statements`, `notifications`, `applications`, `links`, `cookies`, `checkout`, `sync`, `postbacks`, `creator_postbacks`, `http`
+- Config `affiliate-network.php`: `database.{table_prefix,tables}`, `owner`, `currency`, `fees`, `locking`, `statements`, `notifications`, `applications`, `links`, `cookies`, `checkout`, `sync`, `postbacks`, `creator_postbacks`, `http`
 
 ## Docs map
 - Start: `01-overview` → `03-configuration` → `04-usage` → `99-troubleshooting`

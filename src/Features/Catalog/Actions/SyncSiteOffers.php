@@ -13,6 +13,7 @@ use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SiteRecord;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\CommerceSupport\Support\AbsoluteHttpUrl;
+use AIArmada\CommerceSupport\Support\CanonicalJson;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
@@ -193,7 +194,7 @@ final class SyncSiteOffers
         $volumeTiers = $extras['volume_tiers'] ?? null;
         $promotions = $extras['promotions'] ?? null;
 
-        $checksum = sha1((string) json_encode([
+        $checksum = sha1(json_encode(CanonicalJson::normalize([
             'effective' => $effective,
             'title' => $title,
             'url' => $url,
@@ -201,10 +202,10 @@ final class SyncSiteOffers
             'cookie_days' => $snapshot['cookie_days'] ?? null,
             'volume_tiers' => $volumeTiers,
             'active_promotions' => $promotions,
-        ]));
+        ]), JSON_THROW_ON_ERROR));
 
         $creatives = $this->syncCreatives->normalize($snapshot['creatives'] ?? null);
-        $creativesChecksum = hash('sha256', (string) json_encode($creatives));
+        $creativesChecksum = hash('sha256', json_encode(CanonicalJson::normalize($creatives), JSON_THROW_ON_ERROR));
 
         $existing = isset($existingBySubject[$subjectKey])
             ? AffiliateOffer::query()->whereKey($existingBySubject[$subjectKey]->getKey())->lockForUpdate()->firstOrFail()
@@ -309,7 +310,7 @@ final class SyncSiteOffers
             $current = $existing->getAttribute($column);
 
             if (is_array($incoming) || is_array($current)) {
-                if ((array) $current !== (array) $incoming) {
+                if (CanonicalJson::normalize((array) $current) !== CanonicalJson::normalize((array) $incoming)) {
                     return true;
                 }
 
