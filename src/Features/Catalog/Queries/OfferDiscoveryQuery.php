@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Features\Catalog\Queries;
 
 use AIArmada\AffiliateNetwork\Data\OfferDiscoveryFilter;
-use AIArmada\AffiliateNetwork\Data\OfferDiscoveryPage;
 use AIArmada\AffiliateNetwork\Data\OfferStatus;
 use AIArmada\AffiliateNetwork\Data\OfferVisibility;
 use AIArmada\AffiliateNetwork\Data\RestrictionContext;
+use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferDiscoveryPage;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCategory;
 use AIArmada\CommerceSupport\Support\LikeSearch;

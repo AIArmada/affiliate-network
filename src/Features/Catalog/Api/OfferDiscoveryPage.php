@@ -2,9 +2,7 @@
 
 declare(strict_types=1);
 
-namespace AIArmada\AffiliateNetwork\Data;
-
-use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
+namespace AIArmada\AffiliateNetwork\Features\Catalog\Api;
 
 final readonly class OfferDiscoveryPage
 {

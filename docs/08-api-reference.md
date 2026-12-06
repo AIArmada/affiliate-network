@@ -35,7 +35,8 @@ Enum helpers: most enums expose `label(): string` and `color(): string`.
 
 ## Key DTOs
 
-All DTOs are `final readonly`.
+All DTOs are `final readonly`. `OfferDiscoveryPage` lives in
+`AIArmada\AffiliateNetwork\Features\Catalog\Api` alongside `OfferRecord`.
 
 ```php
 new OfferDiscoveryFilter(
