@@ -6,7 +6,6 @@ namespace AIArmada\AffiliateNetwork\Features\Enrollment\Actions;
 
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferApplication;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferInvitation;
-use Carbon\CarbonImmutable;
 use RuntimeException;
 
 final class AcceptOfferInvitation
@@ -26,15 +25,11 @@ final class AcceptOfferInvitation
             throw new RuntimeException('Invitation is no longer valid.');
         }
 
-        $application = $this->applyToOffer->execute(
+        return $this->applyToOffer->execute(
             (string) $invitation->offer_id,
             $affiliateId,
             $reason,
             $token,
         );
-
-        $invitation->update(['accepted_at' => CarbonImmutable::now()]);
-
-        return $application;
     }
 }

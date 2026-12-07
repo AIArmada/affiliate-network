@@ -73,12 +73,6 @@ final class ApplyToOffer
             throw new RuntimeException('Applications are only accepted for verified sites.');
         }
 
-        $invitation = $this->activeInvitation($offer, $affiliateId, $invitationToken);
-
-        if ($offer->visibility !== OfferVisibility::Public && $invitation === null) {
-            throw new RuntimeException('This offer is invite-only.');
-        }
-
         if ($restrictionContext !== null) {
             $violation = $this->catalog->evaluateRestrictions($offer, $restrictionContext);
 
@@ -91,10 +85,24 @@ final class ApplyToOffer
         $affiliateOwner = OwnerContext::fromTypeAndId($affiliate->ownerType, $affiliate->ownerId);
         $connection = (new AffiliateOfferApplication)->getConnection();
 
-        return $connection->transaction(function () use ($offer, $site, $affiliateId, $reason, $invitation, $connection, $owner, $affiliateOwner): AffiliateOfferApplication {
+        return $connection->transaction(function () use ($offer, $site, $affiliateId, $reason, $invitationToken, $connection, $owner, $affiliateOwner): AffiliateOfferApplication {
             OwnerContext::withOwner($affiliateOwner, fn () => $this->affiliateProfileGuard->lockForWrite($affiliateId, spl_object_id($connection)));
 
-            return OwnerContext::withOwner($owner, function () use ($offer, $site, $affiliateId, $reason, $invitation, $connection): AffiliateOfferApplication {
+            return OwnerContext::withOwner($owner, function () use ($offer, $site, $affiliateId, $reason, $invitationToken, $connection): AffiliateOfferApplication {
+                $invitation = $this->activeInvitation($offer, $affiliateId, $invitationToken);
+
+                if ($invitationToken !== null && $invitationToken !== '' && $invitation === null) {
+                    throw new RuntimeException('Invitation is no longer valid.');
+                }
+
+                if ($offer->visibility !== OfferVisibility::Public && $invitation === null) {
+                    throw new RuntimeException('This offer is invite-only.');
+                }
+
+                if ($invitation !== null) {
+                    $invitation->update(['accepted_at' => CarbonImmutable::now()]);
+                }
+
                 return $connection->transaction(function () use ($offer, $site, $affiliateId, $reason, $invitation, $connection): AffiliateOfferApplication {
                     $existing = AffiliateOfferApplication::query()
                         ->where('offer_id', $offer->id)
@@ -211,12 +219,13 @@ final class ApplyToOffer
             });
 
         if ($token !== null && $token !== '') {
-            $query->where('token', $token);
+            $query->where('token', $token)
+                ->where(fn ($query) => $query->whereNull('affiliate_id')->orWhere('affiliate_id', $affiliateId));
         } else {
             $query->where('affiliate_id', $affiliateId);
         }
 
-        $invitation = $query->first();
+        $invitation = $query->lockForUpdate()->first();
 
         return $invitation instanceof AffiliateOfferInvitation ? $invitation : null;
     }
