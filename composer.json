@@ -11,7 +11,7 @@
     "aiarmada/commerce-support": "self.version",
     "aiarmada/links": "self.version",
     "php": "^8.5",
-    "spatie/laravel-medialibrary": "^11.23.11"
+    "spatie/laravel-medialibrary": "^11.23.15"
   },
   "autoload": {
     "psr-4": {
