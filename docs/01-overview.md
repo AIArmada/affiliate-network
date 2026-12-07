@@ -159,7 +159,7 @@ fulfillment: a posted leg goes to exactly one payer.
 
 ## Requirements
 
-- PHP 8.5+
+- PHP 8.6+
 - Laravel 13+
 - `aiarmada/commerce-support` (owner scoping, money, HTTP guards)
 - `aiarmada/links` (public tracked redirects)

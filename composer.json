@@ -10,7 +10,7 @@
   "require": {
     "aiarmada/commerce-support": "self.version",
     "aiarmada/links": "self.version",
-    "php": "^8.5",
+    "php": "^8.6",
     "spatie/laravel-medialibrary": "^11.23.15"
   },
   "autoload": {
