@@ -22,10 +22,8 @@ working map.
 Verify boundaries mechanically, not by eyeballing:
 
 ```bash
-php packages/affiliate-network/tools/package-check.php --root=packages/affiliate-network
-./vendor/bin/phpstan analyse -c packages/affiliate-network/tools/package-phpstan.neon \
-  --autoload-file=packages/affiliate-network/tools/Architecture/PackageOwnedWriteRule.php \
-  --no-progress
+vendor/bin/dune architecture
+composer test:phpstan
 ./vendor/bin/pint packages/affiliate-network
 ./vendor/bin/pest --parallel tests/src/AffiliateNetwork
 ```
@@ -131,6 +129,6 @@ Network → creator:
 
 ## Definition of done
 
-- `package-check.php` 0 violations, PHPStan 0 errors, scoped Pint clean, AffiliateNetwork Pest suite green.
+- Dune architecture 0 violations, PHPStan 0 errors, scoped Pint clean, AffiliateNetwork Pest suite green.
 - Update the owning package docs (`docs/*.md`) and `CONTEXT.md` in the same change.
 - Refresh `resources/boost/` when the public API changes.

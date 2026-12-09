@@ -208,12 +208,10 @@ Run it with the rest of the package suite.
 
 ```bash
 # Boundary + single-writer ownership (0 violations expected)
-php packages/affiliate-network/tools/package-check.php --root=packages/affiliate-network
+vendor/bin/dune architecture
 
-# Package-scoped PHPStan with the owned-write rule (0 errors expected)
-./vendor/bin/phpstan analyse -c packages/affiliate-network/tools/package-phpstan.neon \
-  --autoload-file=packages/affiliate-network/tools/Architecture/PackageOwnedWriteRule.php \
-  --no-progress
+# Root PHPStan (0 errors expected)
+composer test:phpstan
 
 # Scoped formatting and tests
 ./vendor/bin/pint packages/affiliate-network

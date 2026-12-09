@@ -63,7 +63,6 @@ affiliate-network/
 ├── config/affiliate-network.php
 ├── database/{factories,migrations}/
 ├── resources/boost/{guidelines,skills}/     # downstream Laravel Boost assets
-├── tools/{package-check.php,package-phpstan.neon,architecture.json,Architecture/}
 └── src/
     ├── AffiliateNetworkServiceProvider.php  # loads feature catalog + extensions
     ├── Platform/                            # feature catalog, extension registry, owner scoping
@@ -89,8 +88,7 @@ affiliate-network/
 Each feature owns a `feature.json` manifest declaring the tables it writes
 (`table:…`) and the exact writer classes allowed to mutate them. Sibling
 features may only import another feature's `Api/` namespace.
-`tools/package-check.php` and `tools/package-phpstan.neon` enforce those
-boundaries mechanically.
+The monorepo root's `vendor/bin/dune architecture` enforces those boundaries mechanically.
 
 ### The six features
 

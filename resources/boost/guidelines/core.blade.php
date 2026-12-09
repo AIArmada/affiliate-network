@@ -65,11 +65,11 @@ Verification strategies live in `Features\Sites\Extensions\*` and register under
 Run these before declaring done:
 
 ```bash
-php packages/affiliate-network/tools/package-check.php --root=packages/affiliate-network
-./vendor/bin/phpstan analyse -c packages/affiliate-network/tools/package-phpstan.neon --autoload-file=packages/affiliate-network/tools/Architecture/PackageOwnedWriteRule.php --no-progress
+vendor/bin/dune architecture
+composer test:phpstan
 ./vendor/bin/pint packages/affiliate-network
 ./vendor/bin/pest --parallel tests/src/AffiliateNetwork
 ```
 
-Treat `package-check.php` violations and PHPStan errors as build failures; do not add suppressions or `withoutOwnerScope()` shortcuts.
+Treat Dune architecture violations and PHPStan errors as build failures; do not add suppressions or `withoutOwnerScope()` shortcuts.
 @endif

@@ -283,6 +283,6 @@ MerchantStatementIssued(MerchantStatementSummary $statement)
 
 ## Verification
 
-- `php packages/affiliate-network/tools/package-check.php --root=packages/affiliate-network`
-- `./vendor/bin/phpstan analyse -c packages/affiliate-network/tools/package-phpstan.neon --autoload-file=packages/affiliate-network/tools/Architecture/PackageOwnedWriteRule.php --no-progress`
+- `vendor/bin/dune architecture`
+- `composer test:phpstan`
 - `./vendor/bin/pest --parallel tests/src/AffiliateNetwork`

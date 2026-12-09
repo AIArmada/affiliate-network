@@ -22,7 +22,7 @@ keywords:
 - Role: Standalone multi-merchant affiliate marketplace — sites, offers, enrollments, tracking links, an append-only conversion ledger, merchant settlement statements, and outbound creator postbacks. Integrates with `aiarmada/affiliates` only when that package is installed.
 - Architecture: Modular Laravel Dune. `src/Platform/` is the package-local core (feature catalog, extension registry, owner scoping, URL/host guards) and never imports concrete features. `src/Features/{Sites,Catalog,Enrollment,Attribution,Ledger,Postbacks}/` each own their Actions, Models, `Api/`, `Queries/`, `EntryPoints/`, and `feature.json` manifest. Cross-feature calls go through `Features/<Name>/Api/*` only.
 - Package-wide seams: `src/Contracts/` (pure interfaces), `src/Data/` (immutable enums + `final readonly` DTOs), `src/Drivers/` (contract implementations), `src/Events/`, `src/Exceptions/`, `src/Notifications/`.
-- Tooling: `tools/package-check.php` (AST boundary + single-writer enforcement), `tools/package-phpstan.neon` (`PackageOwnedWriteRule`), `tools/architecture.json`, `tests/src/AffiliateNetwork/Arch/PackageArchTest.php`.
+- Tooling: root `vendor/bin/dune architecture`, root PHPStan and `tests/src/AffiliateNetwork/Arch/PackageArchTest.php`.
 - Triggers: marketplace, offers, sites, merchant-network, applications, conversion-legs, statements, postbacks
 - Search first: `src/Features, src/Platform, src/Data, src/Contracts, src/Drivers, config, docs`
 - Related: `filament-affiliate-network`, `affiliates`, `links`, `checkout`
@@ -37,14 +37,14 @@ keywords:
 6. `docs/02-installation.md` when setup, migrations, or publishing change
 
 ## Guardrails
-- Feature boundary: a sibling feature may import only another feature's `Api/` namespace — never its Models, Actions, Queries, or Extensions. `php tools/package-check.php --root=packages/affiliate-network` enforces this.
+- Feature boundary: a sibling feature may import only another feature's `Api/` namespace — never its Models, Actions, Queries, or Extensions. Root `vendor/bin/dune architecture` enforces this.
 - Write ownership: every `table:*` is declared in exactly one `feature.json` `owns` entry. Only the listed `Actions/` may mutate it; queries and APIs are read-only. Never bypass via `DB::table(...)`.
 - Platform core (`src/Platform/`) is feature-agnostic: it never imports `src/Features/`, `src/Drivers/`, or Eloquent models.
 - `src/Contracts/` and `src/Data/` stay pure: interfaces, enums, and `final readonly` DTOs only — no Eloquent, `Illuminate\Http`, features, or drivers.
 - Owner scoping: `AffiliateSite` and `AffiliateOfferCategory` use `HasOwner` directly; every other owned model uses `Platform\ScopesByBelongsToOwner` (site-derived relations, or the identity adapter's connection-checked owner-table projection on links/legs with site fallback). Cross-tenant writes re-enter the record's own owner with `OwnerContext::withOwner($owner, fn () => ...)` — never rely on ambient request owner.
 - If admin UI changes too, audit `filament-affiliate-network` in the same pass.
 - Update `docs/*.md` in the same pass when public behavior or config changes.
-- Verify with `php packages/affiliate-network/tools/package-check.php --root=packages/affiliate-network`, the package PHPStan ruleset, scoped Pint, and the AffiliateNetwork Pest suite.
+- Verify with `vendor/bin/dune architecture`, root PHPStan, scoped Pint, and the AffiliateNetwork Pest suite.
 
 ## Decide fast
 - Use when: Marketplace / multi-merchant offers, site verification, enrollment, network money legs, statements, or creator postbacks.

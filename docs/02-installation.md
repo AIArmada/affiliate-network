@@ -150,17 +150,15 @@ registers the merchant conversion routes when `postbacks.enabled` is true:
 
 ## Verification Steps
 
-After installation, prove the package boundaries and types are intact. Run
-these from the repository root (monorepo) or the package root (standalone):
+For Commerce development, prove the package boundaries and types are intact.
+Run these from the Commerce monorepo root:
 
 ```bash
 # AST boundary + single-writer ownership (0 violations expected)
-php packages/affiliate-network/tools/package-check.php --root=packages/affiliate-network
+vendor/bin/dune architecture
 
-# Package-scoped static analysis (0 errors expected)
-./vendor/bin/phpstan analyse -c packages/affiliate-network/tools/package-phpstan.neon \
-  --autoload-file=packages/affiliate-network/tools/Architecture/PackageOwnedWriteRule.php \
-  --no-progress
+# Root static analysis (0 errors expected)
+composer test:phpstan
 
 # Scoped formatting
 ./vendor/bin/pint packages/affiliate-network
@@ -168,6 +166,8 @@ php packages/affiliate-network/tools/package-check.php --root=packages/affiliate
 # Package tests
 ./vendor/bin/pest --parallel tests/src/AffiliateNetwork
 ```
+
+Consumer applications may independently install Dune as a development dependency; the runtime package does not require it.
 
 ## Laravel Boost discovery
 
