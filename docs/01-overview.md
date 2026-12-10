@@ -65,10 +65,7 @@ affiliate-network/
 ├── resources/boost/{guidelines,skills}/     # downstream Laravel Boost assets
 └── src/
     ├── AffiliateNetworkServiceProvider.php  # loads feature catalog + extensions
-    ├── Platform/                            # feature catalog, extension registry, owner scoping
-    │   ├── FeatureCatalog.php
-    │   ├── ExtensionRegistry.php
-    │   ├── FeatureModule.php
+    ├── Platform/                            # owner scoping and domain guards
     │   ├── ScopesByBelongsToOwner.php
     │   ├── DomainHostValidator.php
     │   └── ...
@@ -85,9 +82,9 @@ affiliate-network/
         └── Postbacks/    # creator endpoint config + delivery
 ```
 
-Each feature owns a `feature.json` manifest declaring the tables it writes
-(`table:…`) and the exact writer classes allowed to mutate them. Sibling
-features may only import another feature's `Api/` namespace.
+Each feature declares its owned tables (`table:…`) in the development-time
+`feature.json` manifest. Native feature service providers register bindings and boot hooks.
+Sibling features use the owning feature's declared public contracts.
 The monorepo root's `vendor/bin/dune architecture` enforces those boundaries mechanically.
 
 ### The six features

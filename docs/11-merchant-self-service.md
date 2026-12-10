@@ -58,7 +58,7 @@ $verified = app(VerifySiteByStrategy::class)->execute($site, 'dns');
 | `meta_tag` | `<meta name="affiliate-network-verify" content="…">` in `<head>` |
 | `file` | `https://domain/.well-known/affiliate-network-verify.txt` containing the token |
 
-Methods come from the `site.verification_strategy` extension slot. Unknown
+Methods come from the `SiteVerificationStrategy::class` container tag. Unknown
 methods throw; a failed check throws (it does not silently return `false`).
 
 Changed domains reset a verified site to `pending`, clear `verified_at`, and

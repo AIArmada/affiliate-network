@@ -56,9 +56,9 @@ $leg instanceof NetworkConversionLeg; // true
 </code-snippet>
 @endverbatim
 
-### Extension slot
+### Verification strategy extension
 
-Verification strategies live in `Features\Sites\Extensions\*` and register under `site.verification_strategy` (`dns`, `meta_tag`, `file`). Implement `Contracts\SiteVerificationStrategy` to add one; resolve through `VerifySiteByStrategy`.
+Verification strategies live in `Features\Sites\Extensions\*` (`dns`, `meta_tag`, `file`). Implement `Contracts\SiteVerificationStrategy` and tag the implementation with `SiteVerificationStrategy::class` in a Laravel service provider; resolve through `VerifySiteByStrategy`.
 
 ### Verification
 

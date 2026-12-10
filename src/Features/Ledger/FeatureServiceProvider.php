@@ -12,15 +12,16 @@ use AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Listeners\ReverseNetwo
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Queries\EloquentLedgerApi;
-use AIArmada\AffiliateNetwork\Platform\FeatureModule as FeatureModuleContract;
-use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\ServiceProvider;
 
-final class FeatureModule implements FeatureModuleContract
+final class FeatureServiceProvider extends ServiceProvider
 {
-    public function register(Application $app): void
+    public function register(): void
     {
+        $app = $this->app;
+
         $app->tag([Queries\LedgerAffiliateReferences::class], AffiliateReferenceReader::class);
         $app->bind(LedgerApi::class, EloquentLedgerApi::class);
 
@@ -30,8 +31,10 @@ final class FeatureModule implements FeatureModuleContract
         ]);
     }
 
-    public function boot(Application $app): void
+    public function boot(): void
     {
+        $app = $this->app;
+
         $this->loadRoutes();
 
         if ($this->affiliatesLoaded()) {

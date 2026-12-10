@@ -14,14 +14,15 @@ use AIArmada\AffiliateNetwork\Features\Postbacks\EntryPoints\Listeners\DispatchC
 use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackDelivery;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackEndpoint;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Queries\EloquentPostbacksApi;
-use AIArmada\AffiliateNetwork\Platform\FeatureModule as FeatureModuleContract;
-use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\ServiceProvider;
 
-final class FeatureModule implements FeatureModuleContract
+final class FeatureServiceProvider extends ServiceProvider
 {
-    public function register(Application $app): void
+    public function register(): void
     {
+        $app = $this->app;
+
         $app->tag([Queries\PostbacksAffiliateReferences::class], AffiliateReferenceReader::class);
         $app->bind(PostbacksApi::class, EloquentPostbacksApi::class);
 
@@ -31,8 +32,10 @@ final class FeatureModule implements FeatureModuleContract
         ]);
     }
 
-    public function boot(Application $app): void
+    public function boot(): void
     {
+        $app = $this->app;
+
         Event::listen(NetworkConversionRecorded::class, DispatchCreatorPostbacks::class);
         Event::listen(ConversionLocked::class, DispatchCreatorPostbacks::class);
         Event::listen(ConversionReversed::class, DispatchCreatorPostbacks::class);

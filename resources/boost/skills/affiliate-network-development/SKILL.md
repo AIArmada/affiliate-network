@@ -12,12 +12,12 @@ working map.
 
 ## Architecture contract
 
-- `src/Platform/` — feature catalog, extension registry, owner scoping, host/URL guards. Never imports `Features/` or `Drivers/`.
+- `src/Platform/` — owner scoping and domain-specific host/URL guards. Never imports `Features/` or `Drivers/`.
 - `src/Features/<Name>/` — `Actions/`, `Models/`, `Queries/`, `Api/`, `EntryPoints/`, `Extensions/`, `feature.json`.
 - `src/Contracts/` + `src/Data/` — pure interfaces, backed enums, `final readonly` DTOs.
 - `src/Drivers/` — contract implementations (affiliates adapters, HTTP, DNS).
 - Cross-feature imports are limited to `Features\<Name>\Api\*`.
-- Writes go through `Actions`; reads through `Queries`/`Api`. Every `table:*` is owned by exactly one `feature.json` and only its listed writers may mutate it.
+- Writes go through `Actions`; reads through `Queries`/`Api`. Every `table:*` is owned by exactly one feature and declared in its development-time `feature.json`.
 
 Verify boundaries mechanically, not by eyeballing:
 
@@ -98,7 +98,7 @@ $leg = app(RecordNetworkConversion::class)->execute(
 
 ## Extension slots
 
-- `site.verification_strategy` → implement `Contracts\SiteVerificationStrategy` (`methodKey`, `label`, `verify`, `getInstructions`), place it in `Features/Sites/Extensions/`, register in `feature.json`.
+- Implement `Contracts\SiteVerificationStrategy` (`methodKey`, `label`, `verify`, `getInstructions`), place package implementations in `Features/Sites/Extensions/`, and tag them with `SiteVerificationStrategy::class` in a native Laravel service provider.
 - Identity: bind `Contracts\AffiliateIdentityResolver` (engine adapter or `Drivers\UserKeyIdentityDriver`).
 - Ledger/fulfillment: `Contracts\NetworkLedger`, `Contracts\Fulfillment`.
 - External HTTP/DNS: `Contracts\CatalogReader`, `DnsResolver`, `SiteContentClient`, `CreatorPostbackTransport`.

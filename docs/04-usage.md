@@ -85,8 +85,8 @@ $plain = app(IssueCatalogToken::class)->execute($site);
 $rotated = app(RotateCatalogToken::class)->execute($site); // previous token dies immediately
 ```
 
-Supported verification methods are the extension slot
-`site.verification_strategy`: `dns`, `meta_tag`, `file`.
+Supported verification methods are the container tag
+`SiteVerificationStrategy::class`: `dns`, `meta_tag`, `file`.
 
 Operator transitions:
 

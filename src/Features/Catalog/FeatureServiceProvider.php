@@ -11,13 +11,14 @@ use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCategory;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCreative;
 use AIArmada\AffiliateNetwork\Features\Catalog\Queries\EloquentCatalogApi;
 use AIArmada\AffiliateNetwork\Features\Catalog\Queries\EloquentOfferNameQuery;
-use AIArmada\AffiliateNetwork\Platform\FeatureModule as FeatureModuleContract;
-use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Support\ServiceProvider;
 
-final class FeatureModule implements FeatureModuleContract
+final class FeatureServiceProvider extends ServiceProvider
 {
-    public function register(Application $app): void
+    public function register(): void
     {
+        $app = $this->app;
+
         $app->bind(CatalogApi::class, EloquentCatalogApi::class);
         $app->bind(OfferNameQuery::class, EloquentOfferNameQuery::class);
 
@@ -27,6 +28,4 @@ final class FeatureModule implements FeatureModuleContract
             'affiliate-network.models.offer_creative' => AffiliateOfferCreative::class,
         ]);
     }
-
-    public function boot(Application $app): void {}
 }

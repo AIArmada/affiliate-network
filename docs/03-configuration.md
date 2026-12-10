@@ -149,7 +149,7 @@ All database JSON columns use PostgreSQL JSONB.
 
 ### Models
 
-Each `FeatureModule` registers its internal relation keys at boot:
+Each native feature service provider registers its internal relation keys:
 
 | Key | Bound by | Purpose |
 |-----|----------|---------|

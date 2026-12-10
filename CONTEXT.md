@@ -20,7 +20,7 @@ keywords:
 ## Snapshot
 - Composer: `aiarmada/affiliate-network`
 - Role: Standalone multi-merchant affiliate marketplace — sites, offers, enrollments, tracking links, an append-only conversion ledger, merchant settlement statements, and outbound creator postbacks. Integrates with `aiarmada/affiliates` only when that package is installed.
-- Architecture: Modular Laravel Dune. `src/Platform/` is the package-local core (feature catalog, extension registry, owner scoping, URL/host guards) and never imports concrete features. `src/Features/{Sites,Catalog,Enrollment,Attribution,Ledger,Postbacks}/` each own their Actions, Models, `Api/`, `Queries/`, `EntryPoints/`, and `feature.json` manifest. Cross-feature calls go through `Features/<Name>/Api/*` only.
+- Architecture: Modular Laravel Dune. `src/Platform/` is the package-local core (owner scoping and URL/host guards) and never imports concrete features. `src/Features/{Sites,Catalog,Enrollment,Attribution,Ledger,Postbacks}/` each own their Actions, Models, `Api/`, `Queries/`, `EntryPoints/`, and `feature.json` manifest. Cross-feature calls go through `Features/<Name>/Api/*` only.
 - Package-wide seams: `src/Contracts/` (pure interfaces), `src/Data/` (immutable enums + `final readonly` DTOs), `src/Drivers/` (contract implementations), `src/Events/`, `src/Exceptions/`, `src/Notifications/`.
 - Tooling: root `vendor/bin/dune architecture`, root PHPStan and `tests/src/AffiliateNetwork/Arch/PackageArchTest.php`.
 - Triggers: marketplace, offers, sites, merchant-network, applications, conversion-legs, statements, postbacks
@@ -38,7 +38,7 @@ keywords:
 
 ## Guardrails
 - Feature boundary: a sibling feature may import only another feature's `Api/` namespace — never its Models, Actions, Queries, or Extensions. Root `vendor/bin/dune architecture` enforces this.
-- Write ownership: every `table:*` is declared in exactly one `feature.json` `owns` entry. Only the listed `Actions/` may mutate it; queries and APIs are read-only. Never bypass via `DB::table(...)`.
+- Write ownership: every `table:*` is declared in exactly one `feature.json` `owns` entry. The owning feature controls mutations through its native Laravel implementation; queries remain read-only. Never bypass via `DB::table(...)`.
 - Platform core (`src/Platform/`) is feature-agnostic: it never imports `src/Features/`, `src/Drivers/`, or Eloquent models.
 - `src/Contracts/` and `src/Data/` stay pure: interfaces, enums, and `final readonly` DTOs only — no Eloquent, `Illuminate\Http`, features, or drivers.
 - Owner scoping: `AffiliateSite` and `AffiliateOfferCategory` use `HasOwner` directly; every other owned model uses `Platform\ScopesByBelongsToOwner` (site-derived relations, or the identity adapter's connection-checked owner-table projection on links/legs with site fallback). Cross-tenant writes re-enter the record's own owner with `OwnerContext::withOwner($owner, fn () => ...)` — never rely on ambient request owner.
@@ -58,7 +58,7 @@ keywords:
 - Queries: `OfferDiscoveryQuery`, `OfferMetricsQuery`, `CreatorBalancesQuery`, `LedgerReconciliationQuery`, `MerchantReceivablesQuery`, `ResolveLegOwnerQuery`, `ApplicationStatusQuery`
 - Public seams: `Contracts/{AffiliateIdentityResolver, NetworkLedger, Fulfillment, CatalogReader, DnsResolver, SiteContentClient, SiteVerificationStrategy, CreatorPostbackTransport, NotificationDispatcher}`
 - Drivers: `Drivers/Affiliates/*`, `Drivers/UserKeyIdentityDriver`, `Drivers/HttpCreatorPostbackDriver`, `Drivers/HttpSiteContentDriver`, `Drivers/NativeDnsDriver`, `Drivers/RemoteCatalogHttpDriver`
-- Extensions: `site.verification_strategy` → `DnsVerificationStrategy`, `FileVerificationStrategy`, `MetaTagVerificationStrategy`
+- Extensions: `SiteVerificationStrategy::class` → `DnsVerificationStrategy`, `FileVerificationStrategy`, `MetaTagVerificationStrategy`
 - Config `affiliate-network.php`: `database.{table_prefix,tables}`, `owner`, `currency`, `fees`, `locking`, `statements`, `notifications`, `applications`, `links`, `cookies`, `checkout`, `sync`, `postbacks`, `creator_postbacks`, `http`
 
 ## Docs map

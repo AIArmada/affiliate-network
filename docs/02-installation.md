@@ -126,9 +126,10 @@ AFFILIATE_NETWORK_CREATOR_POSTBACKS_QUEUE=
 
 ## Service Provider
 
-The package auto-registers via Laravel package discovery. It loads each
-feature's `feature.json` through `Platform\FeatureCatalog`, binds the feature
-APIs, and registers the `site.verification_strategy` extension slot.
+The package auto-registers via Laravel package discovery. `AffiliateNetworkServiceProvider`
+explicitly registers native feature service providers. The Sites provider tags
+verification strategy implementations with `SiteVerificationStrategy::class`.
+Feature manifests are development-time metadata and are not loaded at runtime.
 
 Registered API bindings:
 

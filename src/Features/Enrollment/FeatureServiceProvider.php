@@ -14,14 +14,15 @@ use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferApplicati
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferDeal;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferInvitation;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Queries\EloquentEnrollmentApi;
-use AIArmada\AffiliateNetwork\Platform\FeatureModule as FeatureModuleContract;
-use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\ServiceProvider;
 
-final class FeatureModule implements FeatureModuleContract
+final class FeatureServiceProvider extends ServiceProvider
 {
-    public function register(Application $app): void
+    public function register(): void
     {
+        $app = $this->app;
+
         $app->tag([Queries\EnrollmentAffiliateReferences::class], AffiliateReferenceReader::class);
         $app->bind(EnrollmentApi::class, EloquentEnrollmentApi::class);
 
@@ -32,8 +33,10 @@ final class FeatureModule implements FeatureModuleContract
         ]);
     }
 
-    public function boot(Application $app): void
+    public function boot(): void
     {
+        $app = $this->app;
+
         Event::listen(ApplicationSubmitted::class, NotifyApplicationSubmitted::class);
         Event::listen(ApplicationApproved::class, NotifyApplicationApproved::class);
     }

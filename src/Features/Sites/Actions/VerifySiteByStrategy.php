@@ -7,14 +7,17 @@ namespace AIArmada\AffiliateNetwork\Features\Sites\Actions;
 use AIArmada\AffiliateNetwork\Contracts\SiteVerificationStrategy;
 use AIArmada\AffiliateNetwork\Data\SiteVerificationTarget;
 use AIArmada\AffiliateNetwork\Features\Sites\Models\AffiliateSite;
-use AIArmada\AffiliateNetwork\Platform\ExtensionRegistry;
 use RuntimeException;
 
 final class VerifySiteByStrategy
 {
+    /**
+     * @param  iterable<SiteVerificationStrategy>  $verificationStrategies
+     */
     public function __construct(
         private readonly VerifySite $verifySite,
         private readonly GenerateVerificationToken $generateToken,
+        private readonly iterable $verificationStrategies,
     ) {}
 
     public function execute(AffiliateSite $site, string $method): AffiliateSite
@@ -74,9 +77,17 @@ final class VerifySiteByStrategy
      */
     public function strategies(): array
     {
-        $registry = app(ExtensionRegistry::class);
+        $strategies = [];
 
-        return $registry->resolve('site.verification_strategy', SiteVerificationStrategy::class);
+        foreach ($this->verificationStrategies as $strategy) {
+            if (! $strategy instanceof SiteVerificationStrategy) {
+                throw new RuntimeException('Invalid site verification strategy.');
+            }
+
+            $strategies[] = $strategy;
+        }
+
+        return $strategies;
     }
 
     public function hasStrategy(string $method): bool
