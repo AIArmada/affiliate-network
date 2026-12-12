@@ -15,6 +15,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use InvalidArgumentException;
+use LogicException;
 
 final class GenerateMerchantStatement
 {
@@ -25,6 +26,10 @@ final class GenerateMerchantStatement
     public function execute(string $siteId, string $currency, CarbonImmutable $periodStart, CarbonImmutable $periodEnd): MerchantStatement
     {
         $connection = (new NetworkConversionLeg)->getConnection();
+
+        if ($connection !== (new MerchantStatement)->getConnection()) {
+            throw new LogicException('Merchant statement operations require a shared database connection.');
+        }
 
         for ($attempt = 1; ; $attempt++) {
             try {

@@ -17,7 +17,6 @@ use AIArmada\Links\Contracts\FallbackRedirectGateInterface;
 use AIArmada\Links\Contracts\LinkGateInterface;
 use AIArmada\Links\Data\LinkGateContext;
 use Carbon\CarbonImmutable;
-use Illuminate\Http\Request;
 
 final class OfferLinkGate implements FallbackRedirectGateInterface, LinkGateInterface
 {
@@ -103,11 +102,9 @@ final class OfferLinkGate implements FallbackRedirectGateInterface, LinkGateInte
         if (app()->bound('request')) {
             $request = request();
 
-            if ($request instanceof Request) {
-                $country = $request->headers->get('CF-IPCountry')
-                    ?? $request->headers->get('X-Country-Code');
-                $device = self::deviceFromUserAgent((string) $request->userAgent());
-            }
+            $country = $request->headers->get('CF-IPCountry')
+                ?? $request->headers->get('X-Country-Code');
+            $device = self::deviceFromUserAgent((string) $request->userAgent());
         }
 
         return new RestrictionContext(

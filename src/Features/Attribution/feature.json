@@ -6,6 +6,10 @@
     "table:affiliate_network_offer_coupons"
   ],
   "exports": [
-    "FeatureServiceProvider.php"
+    "FeatureServiceProvider.php",
+    "Models/AffiliateOfferCoupon.php",
+    "Models/AffiliateOfferLink.php",
+    "Actions/RevokeOfferCoupon.php",
+    "Actions/AssignOfferCoupon.php"
   ]
 }

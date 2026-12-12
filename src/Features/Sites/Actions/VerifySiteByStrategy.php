@@ -12,7 +12,7 @@ use RuntimeException;
 final class VerifySiteByStrategy
 {
     /**
-     * @param  iterable<SiteVerificationStrategy>  $verificationStrategies
+     * @param  iterable<mixed>  $verificationStrategies
      */
     public function __construct(
         private readonly VerifySite $verifySite,

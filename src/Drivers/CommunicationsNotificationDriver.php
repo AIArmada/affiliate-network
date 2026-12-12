@@ -164,7 +164,7 @@ final class CommunicationsNotificationDriver implements NotificationDispatcher
             return null;
         }
 
-        if (! interface_exists(CommunicationManager::class)) {
+        if (! \interface_exists(CommunicationManager::class)) {
             return null;
         }
 

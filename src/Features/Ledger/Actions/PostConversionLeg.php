@@ -377,7 +377,7 @@ final class PostConversionLeg
     }
 
     /**
-     * @param  array<int, array<string, mixed>>|null  $tiers
+     * @param  array<int, mixed>|null  $tiers
      * @return array{rate_bp: int, min_volume_minor: int}|null
      */
     private function matchingTier(

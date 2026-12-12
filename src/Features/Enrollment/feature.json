@@ -7,6 +7,16 @@
     "table:affiliate_network_offer_deals"
   ],
   "exports": [
-    "FeatureServiceProvider.php"
+    "FeatureServiceProvider.php",
+    "Models/AffiliateOfferApplication.php",
+    "Models/AffiliateOfferDeal.php",
+    "Models/AffiliateOfferInvitation.php",
+    "Actions/ApproveApplication.php",
+    "Actions/InviteAffiliateToOffer.php",
+    "Actions/RejectApplication.php",
+    "Actions/RevokeApplication.php",
+    "Actions/RevokeOfferDeal.php",
+    "Actions/RevokeOfferInvitation.php",
+    "Actions/UpsertOfferDeal.php"
   ]
 }

@@ -37,7 +37,7 @@ class AffiliateOfferCouponFactory extends Factory
     public function configure(): static
     {
         return $this->afterMaking(function (AffiliateOfferCoupon $coupon): void {
-            if ($coupon->site_id !== null) {
+            if ($coupon->getAttribute('site_id') !== null) {
                 return;
             }
 

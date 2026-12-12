@@ -6,6 +6,8 @@
     "table:affiliate_network_postback_deliveries"
   ],
   "exports": [
-    "FeatureServiceProvider.php"
+    "FeatureServiceProvider.php",
+    "Models/CreatorPostbackEndpoint.php",
+    "Models/CreatorPostbackDelivery.php"
   ]
 }

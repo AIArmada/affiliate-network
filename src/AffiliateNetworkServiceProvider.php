@@ -24,8 +24,6 @@ use AIArmada\AffiliateNetwork\Drivers\HttpSiteContentDriver;
 use AIArmada\AffiliateNetwork\Drivers\NativeDnsDriver;
 use AIArmada\AffiliateNetwork\Drivers\RemoteCatalogHttpDriver;
 use AIArmada\AffiliateNetwork\Drivers\UserKeyIdentityDriver;
-use AIArmada\AffiliateNetwork\Features\Attribution\EntryPoints\Http\Middleware\TrackNetworkLinkCookie;
-use AIArmada\AffiliateNetwork\Features\Attribution\Extensions\OfferLinkGate;
 use AIArmada\AffiliateNetwork\Features\Attribution\Models\AffiliateOfferCoupon;
 use AIArmada\AffiliateNetwork\Features\Attribution\Models\AffiliateOfferLink;
 use AIArmada\AffiliateNetwork\Features\Catalog\EntryPoints\Console\ArchiveExpiredOffersCommand;
@@ -47,8 +45,6 @@ use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackDelivery;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackEndpoint;
 use AIArmada\AffiliateNetwork\Features\Sites\Models\AffiliateSite;
 use AIArmada\Affiliates\Contracts\AffiliateRemovalGuard;
-use AIArmada\Links\Contracts\LinkGateInterface;
-use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Event;
 use Spatie\LaravelPackageTools\Package;
@@ -90,8 +86,6 @@ final class AffiliateNetworkServiceProvider extends PackageServiceProvider
         $this->app->bind(DnsResolver::class, NativeDnsDriver::class);
         $this->app->bind(CatalogReader::class, RemoteCatalogHttpDriver::class);
         $this->app->bind(CreatorPostbackTransport::class, HttpCreatorPostbackDriver::class);
-
-        $this->app->tag([OfferLinkGate::class], LinkGateInterface::class);
     }
 
     public function packageBooted(): void
@@ -143,17 +137,7 @@ final class AffiliateNetworkServiceProvider extends PackageServiceProvider
             return;
         }
 
-        $this->registerCookieMiddleware();
         $this->registerOrderListeners();
-    }
-
-    private function registerCookieMiddleware(): void
-    {
-        $middlewareGroup = (string) config('affiliate-network.checkout.middleware_group', 'web');
-
-        /** @var Kernel $kernel */
-        $kernel = $this->app->make(Kernel::class);
-        $kernel->appendMiddlewareToGroup($middlewareGroup, TrackNetworkLinkCookie::class);
     }
 
     private function registerOrderListeners(): void
@@ -172,7 +156,7 @@ final class AffiliateNetworkServiceProvider extends PackageServiceProvider
 
         if ($this->engineInstalled()
             && config('affiliates.features.commission_tracking.enabled', true)
-            && interface_exists('AIArmada\\Cart\\Runtime\\CartManagerInterface')) {
+            && \interface_exists('AIArmada\\Cart\\Runtime\\CartManagerInterface')) {
             $this->app->make('AIArmada\Affiliates\Features\Conversions\Api\OrderCommissionRegistration')->register();
         }
 

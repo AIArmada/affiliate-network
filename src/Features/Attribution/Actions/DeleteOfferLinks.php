@@ -6,7 +6,9 @@ namespace AIArmada\AffiliateNetwork\Features\Attribution\Actions;
 
 use AIArmada\AffiliateNetwork\Features\Attribution\Models\AffiliateOfferCoupon;
 use AIArmada\AffiliateNetwork\Features\Attribution\Models\AffiliateOfferLink;
+use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\CommerceSupport\Support\OwnerContext;
+use AIArmada\CommerceSupport\Support\OwnerScopeOverride;
 use AIArmada\Links\Actions\DeleteLinkForSubject;
 use AIArmada\Links\Models\Link;
 use LogicException;
@@ -17,11 +19,15 @@ final class DeleteOfferLinks
     {
         $connection = (new AffiliateOfferLink)->getConnection();
 
-        if ($connection !== (new Link)->getConnection() || $connection !== (new AffiliateOfferCoupon)->getConnection()) {
+        if ($connection !== (new AffiliateOffer)->getConnection() || $connection !== (new Link)->getConnection() || $connection !== (new AffiliateOfferCoupon)->getConnection()) {
             throw new LogicException('Offer link deletion requires a shared database connection.');
         }
 
         $connection->transaction(function () use ($offerId): void {
+            OwnerScopeOverride::withoutIncludeGlobal(static function () use ($offerId): void {
+                AffiliateOffer::query()->whereKey($offerId)->lockForUpdate()->firstOrFail();
+            });
+
             $this->deleteForOffer($offerId);
         });
     }

@@ -6,6 +6,21 @@
     "table:affiliate_network_merchant_statements"
   ],
   "exports": [
-    "FeatureServiceProvider.php"
+    "Actions/GenerateMerchantStatement.php",
+    "Actions/IssueMerchantStatement.php",
+    "Actions/MarkMerchantStatementPaid.php",
+    "Actions/VoidMerchantStatement.php",
+    "FeatureServiceProvider.php",
+    "Models/MerchantStatement.php",
+    "Models/NetworkConversionLeg.php",
+    "EntryPoints/Console/GenerateMerchantStatementsCommand.php",
+    "EntryPoints/Console/LockMaturedLegsCommand.php",
+    "EntryPoints/Console/ReconcileNetworkLedgerCommand.php",
+    "EntryPoints/Listeners/FinalizeNetworkAttribution.php",
+    "EntryPoints/Listeners/RecordProvisionalNetworkConversion.php",
+    "Actions/AdjustConversionLeg.php",
+    "Actions/LockMaturedLegs.php",
+    "Actions/ReverseConversionLeg.php",
+    "Queries/LedgerReconciliationQuery.php"
   ]
 }

@@ -33,6 +33,8 @@
     "prefer-stable": true,
     "suggest": {
         "aiarmada/affiliates": "Merchant identity, conversion ledger, core programs, and catalog services behind the network seam.",
+        "aiarmada/cart": "Enables cart-backed referral attribution.",
+        "aiarmada/communications": "Enables application and conversion notifications.",
         "aiarmada/orders": "Optional integration"
     }
 }

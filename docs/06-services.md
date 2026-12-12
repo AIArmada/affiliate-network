@@ -278,3 +278,5 @@ are dispatched through `NotificationDispatcher` when
 | `Http\Controllers\*`, `Listeners\*`, `Console\Commands\*` | `Features\<Feature>\EntryPoints\{Http,Listeners,Console}\*` |
 
 There are no aliases or compatibility shims. Update imports directly.
+
+`UpsertOfferDeal` serializes concurrent submissions on the owning offer row, including when no active deal exists. The offer and deal must share the same database connection. Existing dated deal records are not collapsed or constrained by a new uniqueness policy.

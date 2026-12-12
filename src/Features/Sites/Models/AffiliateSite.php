@@ -12,6 +12,7 @@ use AIArmada\AffiliateNetwork\Features\Sites\Api\SiteRecord;
 use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
 use AIArmada\CommerceSupport\Concerns\HasCommerceAudit;
 use AIArmada\CommerceSupport\Concerns\LogsCommerceActivity;
+use AIArmada\CommerceSupport\Persistence\DeletesAtomically;
 use AIArmada\CommerceSupport\Traits\HasOwner;
 use AIArmada\CommerceSupport\Traits\HasOwnerScopeConfig;
 use Carbon\CarbonImmutable;
@@ -47,6 +48,7 @@ use Throwable;
  */
 class AffiliateSite extends Model implements Auditable
 {
+    use DeletesAtomically;
     use HasCommerceAudit;
 
     /** @use HasFactory<AffiliateSiteFactory> */
@@ -115,7 +117,7 @@ class AffiliateSite extends Model implements Auditable
     protected static function booted(): void
     {
         static::deleting(function (self $site): void {
-            app(DeleteSiteDependents::class)->execute((string) $site->getKey());
+            app(DeleteSiteDependents::class)->execute((string) $site->getKey(), $site->getConnection());
         });
     }
 

@@ -10,9 +10,10 @@ use AIArmada\AffiliateNetwork\Data\SettlementStatus;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
+use AIArmada\CommerceSupport\Support\OwnerWriteGuard;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use LogicException;
 
 final class MarkMerchantStatementPaid
 {
@@ -24,12 +25,16 @@ final class MarkMerchantStatementPaid
 
     public function execute(string $statementId, ?string $paymentReference = null): MerchantStatement
     {
-        $statement = DB::transaction(function () use ($statementId, $paymentReference): MerchantStatement {
-            $statement = MerchantStatement::query()
-                ->withoutGlobalScopes()
-                ->whereKey($statementId)
-                ->lockForUpdate()
-                ->firstOrFail();
+        $connection = (new MerchantStatement)->getConnection();
+
+        if ($connection !== (new NetworkConversionLeg)->getConnection()) {
+            throw new LogicException('Merchant statement operations require a shared database connection.');
+        }
+
+        $statement = $connection->transaction(function () use ($statementId, $paymentReference): MerchantStatement {
+            $statement = MerchantStatement::ownerScopeConfig()->enabled
+                ? OwnerWriteGuard::findOrFailForOwner(MerchantStatement::class, $statementId, lockForUpdate: true)
+                : MerchantStatement::query()->whereKey($statementId)->lockForUpdate()->firstOrFail();
 
             if ($statement->status === SettlementStatus::Void) {
                 throw new InvalidArgumentException('Void statements cannot be marked paid.');
@@ -64,6 +69,7 @@ final class MarkMerchantStatementPaid
         $ids = NetworkConversionLeg::query()
             ->withoutGlobalScopes()
             ->where('statement_id', $statement->getKey())
+            ->where('site_id', $statement->site_id)
             ->where('status', LegStatus::Posted)
             ->where(static fn ($query) => $query->whereNull('parent_leg_id')->orWhereNotNull('adjustment_sequence'))
             ->whereNull('fulfilled_at')

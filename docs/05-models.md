@@ -88,7 +88,7 @@ Methods: `isVerified()`, `isPending()`, `isSuspended()`, `isRejected()`,
 `hasCatalogToken()`, `matchesCatalogToken(?string $token): bool`
 (constant-time, fail-closed), `toRecord(): SiteRecord`.
 
-Deleting a site cascades in application code through `DeleteSiteDependents`.
+Deleting a site cascades in application code through `DeleteSiteDependents`. The cascade is atomic on the site's connection: a vetoed or failed offer or site deletion rolls back every dependent deletion.
 
 ---
 
@@ -111,10 +111,13 @@ Relations: `site()`, `category()`, `creatives()`, `applications()`, `links()`,
 
 Methods: `isDraft()`, `isActive()`, `wasActiveAt(CarbonImmutable $at)`,
 `isFixed()`, `formattedRate()`, `toRecord(): OfferRecord`.
+
+Deleting an offer atomically cascades through `DeleteOfferDependents` to its
+creatives, enrollments, and attribution records; a vetoed or failed deletion
+rolls back all dependent deletions on the shared connection.
+
 Statics: `rateBlockColumns(): array`, `normalizeVolumeTiers(?array $tiers, ?string $currency): ?array`.
 Scope: `whereSiteVerified()`.
-
-Deleting an offer cascades through `DeleteOfferDependents`.
 
 ---
 

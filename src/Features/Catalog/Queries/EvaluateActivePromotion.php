@@ -30,7 +30,7 @@ final class EvaluateActivePromotion
 
             $score = $this->score($promotion);
 
-            if ($winner === null || ($winningScore !== null && $score > $winningScore)) {
+            if ($winner === null || $score > $winningScore) {
                 $winner = $promotion;
                 $winningScore = $score;
             }

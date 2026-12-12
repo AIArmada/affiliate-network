@@ -7,6 +7,22 @@
     "table:affiliate_network_offer_creatives"
   ],
   "exports": [
-    "FeatureServiceProvider.php"
+    "FeatureServiceProvider.php",
+    "Models/AffiliateOffer.php",
+    "Models/AffiliateOfferCategory.php",
+    "Models/AffiliateOfferCreative.php",
+    "Queries/OfferMetricsQuery.php",
+    "EntryPoints/Console/ArchiveExpiredOffersCommand.php",
+    "EntryPoints/Console/SyncSiteOffersCommand.php",
+    "Actions/UpdateCategory.php",
+    "Actions/CreateCreative.php",
+    "Actions/DeleteCreative.php",
+    "Actions/UpdateCreative.php",
+    "Actions/ArchiveOffer.php",
+    "Actions/CreateCategory.php",
+    "Actions/CreateOffer.php",
+    "Actions/PublishOffer.php",
+    "Actions/SyncSiteOffers.php",
+    "Actions/UpdateOffer.php"
   ]
 }

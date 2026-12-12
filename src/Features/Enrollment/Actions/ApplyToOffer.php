@@ -117,7 +117,7 @@ final class ApplyToOffer
                         if ($existing->status === ApplicationStatus::Rejected) {
                             $cooldownDays = (int) config('affiliate-network.applications.cooldown_days', 7);
                             $base = $existing->rejected_at ?? $existing->updated_at;
-                            $canReapply = $base === null || CarbonImmutable::parse($base)->addDays($cooldownDays)->isPast();
+                            $canReapply = CarbonImmutable::parse($base)->addDays($cooldownDays)->isPast();
 
                             if (! $canReapply) {
                                 throw ApplicationAlreadySubmittedException::forOffer($offer->id);

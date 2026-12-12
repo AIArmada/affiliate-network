@@ -226,7 +226,7 @@ final class OfferDiscoveryQuery
         $ids = [$categoryId];
         $frontier = [$categoryId];
 
-        while (count($frontier) > 0) {
+        while (true) {
             $children = AffiliateOfferCategory::query()
                 ->withoutGlobalScopes()
                 ->whereIn('parent_id', $frontier)

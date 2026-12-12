@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Features\Enrollment\Actions;
 
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferDeal;
-use Illuminate\Support\Facades\DB;
+use AIArmada\CommerceSupport\Support\OwnerScopeOverride;
 use Illuminate\Support\Facades\Validator;
+use LogicException;
+use RuntimeException;
 
 final class UpsertOfferDeal
 {
@@ -34,8 +36,20 @@ final class UpsertOfferDeal
             $validated['currency'] = mb_strtoupper((string) $validated['currency']);
         }
 
-        return DB::transaction(function () use ($offerId, $affiliateId, $validated): AffiliateOfferDeal {
-            $deal = AffiliateOfferDeal::query()
+        $model = new AffiliateOfferDeal;
+        $connection = $model->getConnection();
+        $offer = $model->offer()->getRelated();
+
+        if ($offer->getConnection() !== $connection) {
+            throw new LogicException('Offer deal upsert requires a shared database connection.');
+        }
+
+        return $connection->transaction(function () use ($offerId, $affiliateId, $validated, $model, $offer): AffiliateOfferDeal {
+            OwnerScopeOverride::withoutIncludeGlobal(static function () use ($offer, $offerId): void {
+                $offer->newQuery()->whereKey($offerId)->lockForUpdate()->firstOrFail();
+            });
+
+            $deal = $model->newQuery()
                 ->where('offer_id', $offerId)
                 ->where('affiliate_id', $affiliateId)
                 ->where('is_active', true)
@@ -43,16 +57,24 @@ final class UpsertOfferDeal
                 ->first();
 
             if ($deal instanceof AffiliateOfferDeal) {
-                $deal->update($validated);
+                if (! $deal->update($validated)) {
+                    throw new RuntimeException('Offer deal update was cancelled.');
+                }
 
                 return $deal->refresh();
             }
 
-            return AffiliateOfferDeal::query()->create([
+            $deal = $model->newInstance([
                 'offer_id' => $offerId,
                 'affiliate_id' => $affiliateId,
                 'is_active' => $validated['is_active'] ?? true,
             ] + $validated);
+
+            if (! $deal->save()) {
+                throw new RuntimeException('Offer deal creation was cancelled.');
+            }
+
+            return $deal;
         });
     }
 }

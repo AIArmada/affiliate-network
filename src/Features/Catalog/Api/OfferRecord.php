@@ -13,7 +13,7 @@ final readonly class OfferRecord
 {
     /**
      * @param  array<int, array<string, mixed>>|null  $volumeTiers
-     * @param  array<int, array<string, mixed>>|null  $activePromotions
+     * @param  array<int, mixed>|null  $activePromotions
      * @param  array<string, mixed>|null  $eventRates
      * @param  array<string, mixed>|null  $restrictions
      * @param  array<string, mixed>|null  $metadata

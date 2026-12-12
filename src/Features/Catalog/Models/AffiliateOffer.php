@@ -15,6 +15,7 @@ use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
 use AIArmada\CommerceSupport\Concerns\HasCommerceAudit;
 use AIArmada\CommerceSupport\Concerns\LogsCommerceActivity;
+use AIArmada\CommerceSupport\Persistence\DeletesAtomically;
 use AIArmada\CommerceSupport\Support\MoneyFormatter;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -77,6 +78,7 @@ use OwenIt\Auditing\Contracts\Auditable;
  */
 class AffiliateOffer extends Model implements Auditable
 {
+    use DeletesAtomically;
     use HasCommerceAudit;
 
     /** @use HasFactory<AffiliateOfferFactory> */
@@ -290,7 +292,7 @@ class AffiliateOffer extends Model implements Auditable
     protected static function booted(): void
     {
         static::deleting(function (self $offer): void {
-            app(DeleteOfferDependents::class)->execute((string) $offer->getKey());
+            app(DeleteOfferDependents::class)->execute((string) $offer->getKey(), $offer->getConnection());
         });
     }
 

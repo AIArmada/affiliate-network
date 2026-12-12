@@ -167,7 +167,9 @@ class NetworkConversionLeg extends Model implements Auditable
 
     public function paysOut(): bool
     {
-        return $this->status instanceof LegStatus && $this->status->paysOut();
+        $status = $this->getAttribute('status');
+
+        return $status instanceof LegStatus && $status->paysOut();
     }
 
     public function toSnapshot(): NetworkLegSnapshot

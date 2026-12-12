@@ -104,7 +104,7 @@ final class ApplicationStatusQuery
         $match = null;
 
         foreach ($deals as $deal) {
-            if (! $deal instanceof AffiliateOfferDeal || ! $deal->isActiveAt($at)) {
+            if (! $deal->isActiveAt($at)) {
                 continue;
             }
 
@@ -133,7 +133,7 @@ final class ApplicationStatusQuery
         $total = 0.0;
 
         foreach ($applications as $application) {
-            if ($application->created_at === null || $application->approved_at === null) {
+            if ($application->approved_at === null) {
                 continue;
             }
 

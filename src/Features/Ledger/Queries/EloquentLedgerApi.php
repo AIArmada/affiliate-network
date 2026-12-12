@@ -88,13 +88,12 @@ final class EloquentLedgerApi implements LedgerApi
             ->get();
 
         foreach ($rows as $row) {
-            /** @var array{offer_id: string, status: string, conversions: int|string, revenue_minor: int|string, payout_minor: int|string} $row */
             $offerId = (string) $row['offer_id'];
             $metrics[$offerId] ??= ['conversions' => 0, 'reversed' => 0, 'revenue_minor' => 0, 'payout_minor' => 0];
 
             $count = (int) $row['conversions'];
 
-            if ($row['status'] === LegStatus::Reversed || $row['status'] === LegStatus::Reversed->value) {
+            if ($row['status'] === LegStatus::Reversed) {
                 $metrics[$offerId]['reversed'] += $count;
 
                 continue;

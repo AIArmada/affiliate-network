@@ -23,10 +23,6 @@ final class ArchiveExpiredOffers
             ->where('status', OfferStatus::Published)
             ->chunkById(500, function ($offers) use ($dryRun, &$archived): void {
                 foreach ($offers as $offer) {
-                    if (! $offer instanceof AffiliateOffer) {
-                        continue;
-                    }
-
                     if (! $dryRun) {
                         $this->archiveOffer->execute($offer);
                     }

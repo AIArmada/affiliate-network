@@ -16,6 +16,7 @@ use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
 use Carbon\CarbonImmutable;
 use LogicException;
+use RuntimeException;
 
 final class EloquentCatalogApi implements CatalogApi
 {
@@ -99,7 +100,9 @@ final class EloquentCatalogApi implements CatalogApi
             ->lazyById(500);
 
         foreach ($offers as $offer) {
-            app(DeleteOffer::class)->execute($offer);
+            if (! app(DeleteOffer::class)->execute($offer)) {
+                throw new RuntimeException('Offer deletion was cancelled.');
+            }
         }
     }
 

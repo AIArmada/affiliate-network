@@ -7,20 +7,18 @@ namespace AIArmada\AffiliateNetwork\Features\Ledger\Actions;
 use AIArmada\AffiliateNetwork\Data\SettlementStatus;
 use AIArmada\AffiliateNetwork\Events\MerchantStatementIssued;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
+use AIArmada\CommerceSupport\Support\OwnerWriteGuard;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 final class IssueMerchantStatement
 {
     public function execute(string $statementId): MerchantStatement
     {
-        $statement = DB::transaction(function () use ($statementId): MerchantStatement {
-            $statement = MerchantStatement::query()
-                ->withoutGlobalScopes()
-                ->whereKey($statementId)
-                ->lockForUpdate()
-                ->firstOrFail();
+        $statement = (new MerchantStatement)->getConnection()->transaction(function () use ($statementId): MerchantStatement {
+            $statement = MerchantStatement::ownerScopeConfig()->enabled
+                ? OwnerWriteGuard::findOrFailForOwner(MerchantStatement::class, $statementId, lockForUpdate: true)
+                : MerchantStatement::query()->whereKey($statementId)->lockForUpdate()->firstOrFail();
 
             if ($statement->status !== SettlementStatus::Draft) {
                 return $statement;

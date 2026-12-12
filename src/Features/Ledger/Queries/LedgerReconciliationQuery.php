@@ -212,7 +212,7 @@ final class LedgerReconciliationQuery
             if ($row['conversion_type'] === 'external') {
                 $byCurrency[$currency]['conversions']++;
             }
-            $byCurrency[$currency]['commission_minor'] += (int) ($row['commission_minor'] ?? 0);
+            $byCurrency[$currency]['commission_minor'] += $row['commission_minor'];
         }
 
         $posted = $legs->where('status', LegStatus::Posted)->whereNull('parent_leg_id');
