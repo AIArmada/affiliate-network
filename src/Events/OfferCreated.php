@@ -18,6 +18,7 @@ final readonly class OfferCreated
         public string $name,
         public string $slug,
         public string $status,
+        public string $occurredAt,
         public ?string $ownerType = null,
         public string | int | null $ownerId = null,
     ) {}

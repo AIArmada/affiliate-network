@@ -8,6 +8,7 @@ use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
 use AIArmada\AffiliateNetwork\Data\ApplicationStatus;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Actions\DeleteOfferEnrollments;
+use AIArmada\AffiliateNetwork\Features\Enrollment\Api\ApplicationSignalReader;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\DealRateOverride;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\EnrollmentApi;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\RecentApplication;
@@ -15,7 +16,7 @@ use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferApplicati
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
 use Carbon\CarbonImmutable;
 
-final class EloquentEnrollmentApi implements EnrollmentApi
+final class EloquentEnrollmentApi implements ApplicationSignalReader, EnrollmentApi
 {
     public function __construct(
         private readonly ApplicationStatusQuery $query,
@@ -100,5 +101,18 @@ final class EloquentEnrollmentApi implements EnrollmentApi
         }
 
         return $result;
+    }
+
+    public function findSignalApplication(string $id): ?array
+    {
+        $application = AffiliateOfferApplication::query()->withoutGlobalScopes()->whereKey($id)->first();
+
+        return $application === null ? null : [
+            'offer_id' => $application->offer_id,
+            'affiliate_id' => $application->affiliate_id,
+            'status' => $application->status->value,
+            'updated_at' => $application->updated_at->toIso8601String(),
+            'approved_at' => $application->approved_at?->toIso8601String(),
+        ];
     }
 }

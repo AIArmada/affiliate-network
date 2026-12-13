@@ -8,12 +8,13 @@ use AIArmada\AffiliateNetwork\Data\LegStatus;
 use AIArmada\AffiliateNetwork\Data\NetworkLegSnapshot;
 use AIArmada\AffiliateNetwork\Data\SettlementStatus;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\CheckOfferCaps;
+use AIArmada\AffiliateNetwork\Features\Ledger\Api\ConversionSignalReader;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\LedgerApi;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use Carbon\CarbonImmutable;
 
-final class EloquentLedgerApi implements LedgerApi
+final class EloquentLedgerApi implements ConversionSignalReader, LedgerApi
 {
     public function __construct(
         private readonly CheckOfferCaps $caps,
@@ -115,5 +116,19 @@ final class EloquentLedgerApi implements LedgerApi
     public function countIssuedStatementsUnscoped(): int
     {
         return MerchantStatement::withoutOwnerScope()->where('status', SettlementStatus::Issued)->count();
+    }
+
+    public function findSignalConversion(string $id): ?array
+    {
+        $leg = NetworkConversionLeg::query()->withoutGlobalScopes()->whereKey($id)->whereNull('parent_leg_id')
+            ->whereIn('status', [LegStatus::Pending, LegStatus::Posted])->first();
+
+        return $leg === null ? null : [
+            'offer_id' => $leg->offer_id,
+            'affiliate_id' => $leg->affiliate_id,
+            'site_id' => $leg->site_id,
+            'status' => $leg->status->value,
+            'occurred_at' => $leg->occurred_at->toIso8601String(),
+        ];
     }
 }

@@ -150,14 +150,17 @@ final class UpdateOffer
 
         $fresh = $offer->fresh() ?? $offer;
 
+        $site = $this->sites->findByIdUnscoped((string) $fresh->site_id);
+
         event(new OfferUpdated(
             offerId: (string) $fresh->getKey(),
             siteId: (string) $fresh->site_id,
             name: (string) $fresh->name,
             slug: (string) $fresh->slug,
             status: $status->value,
-            ownerType: null,
-            ownerId: null,
+            occurredAt: $fresh->updated_at->toIso8601String(),
+            ownerType: $site?->ownerType,
+            ownerId: $site?->ownerId,
         ));
 
         return $fresh;

@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Enrollment;
 use AIArmada\AffiliateNetwork\Contracts\AffiliateReferenceReader;
 use AIArmada\AffiliateNetwork\Events\ApplicationApproved;
 use AIArmada\AffiliateNetwork\Events\ApplicationSubmitted;
+use AIArmada\AffiliateNetwork\Features\Enrollment\Api\ApplicationSignalReader;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\EnrollmentApi;
 use AIArmada\AffiliateNetwork\Features\Enrollment\EntryPoints\Listeners\NotifyApplicationApproved;
 use AIArmada\AffiliateNetwork\Features\Enrollment\EntryPoints\Listeners\NotifyApplicationSubmitted;
@@ -25,6 +26,7 @@ final class FeatureServiceProvider extends ServiceProvider
 
         $app->tag([Queries\EnrollmentAffiliateReferences::class], AffiliateReferenceReader::class);
         $app->bind(EnrollmentApi::class, EloquentEnrollmentApi::class);
+        $app->bind(ApplicationSignalReader::class, EloquentEnrollmentApi::class);
 
         config([
             'affiliate-network.models.offer_application' => AffiliateOfferApplication::class,

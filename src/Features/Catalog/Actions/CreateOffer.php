@@ -134,6 +134,7 @@ final class CreateOffer
             name: (string) $offer->name,
             slug: (string) $offer->slug,
             status: $status->value,
+            occurredAt: $offer->created_at->toIso8601String(),
             ownerType: $site->ownerType,
             ownerId: $site->ownerId,
         ));

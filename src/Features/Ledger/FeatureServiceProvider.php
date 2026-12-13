@@ -6,6 +6,7 @@ namespace AIArmada\AffiliateNetwork\Features\Ledger;
 
 use AIArmada\AffiliateNetwork\Contracts\AffiliateReferenceReader;
 use AIArmada\AffiliateNetwork\Events\NetworkConversionRecorded;
+use AIArmada\AffiliateNetwork\Features\Ledger\Api\ConversionSignalReader;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\LedgerApi;
 use AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Listeners\NotifyNetworkConversion;
 use AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Listeners\ReverseNetworkConversion;
@@ -24,6 +25,7 @@ final class FeatureServiceProvider extends ServiceProvider
 
         $app->tag([Queries\LedgerAffiliateReferences::class], AffiliateReferenceReader::class);
         $app->bind(LedgerApi::class, EloquentLedgerApi::class);
+        $app->bind(ConversionSignalReader::class, EloquentLedgerApi::class);
 
         config([
             'affiliate-network.models.conversion_leg' => NetworkConversionLeg::class,

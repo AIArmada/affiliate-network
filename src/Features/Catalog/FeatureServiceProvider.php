@@ -6,6 +6,7 @@ namespace AIArmada\AffiliateNetwork\Features\Catalog;
 
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferNameQuery;
+use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferSignalReader;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCategory;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCreative;
@@ -20,6 +21,7 @@ final class FeatureServiceProvider extends ServiceProvider
         $app = $this->app;
 
         $app->bind(CatalogApi::class, EloquentCatalogApi::class);
+        $app->bind(OfferSignalReader::class, EloquentCatalogApi::class);
         $app->bind(OfferNameQuery::class, EloquentOfferNameQuery::class);
 
         config([

@@ -232,9 +232,9 @@ Eloquent models. They are safe to queue.
 
 | Event | Payload |
 |---|---|
-| `OfferCreated` / `OfferUpdated` | `offerId, siteId, name, slug, status, ownerType?, ownerId?` |
+| `OfferCreated` / `OfferUpdated` | `offerId, siteId, name, slug, status, occurredAt, ownerType?, ownerId?` |
 | `OfferInvitationCreated` | `invitationId, offerId, affiliateId?, token` |
-| `ApplicationSubmitted` / `ApplicationApproved` | `applicationId, offerId, offerName, siteId, affiliateId, status, ownerType?, ownerId?` |
+| `ApplicationSubmitted` / `ApplicationApproved` | `applicationId, offerId, offerName, siteId, affiliateId, status, occurredAt, ownerType?, ownerId?` |
 | `NetworkConversionRecorded` | `NetworkLegSnapshot $leg, int $counterRevenueMinor, ?string $currency, ?string $ownerType, string\|int\|null $ownerId` |
 | `ConversionLocked` | `NetworkLegSnapshot $leg` |
 | `ConversionReversed` | `NetworkLegSnapshot $originalLeg, NetworkLegSnapshot $reversalLeg, string $reason` |

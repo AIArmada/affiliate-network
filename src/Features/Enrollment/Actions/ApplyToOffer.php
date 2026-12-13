@@ -163,7 +163,7 @@ final class ApplyToOffer
 
                             if ($status === ApplicationStatus::Approved) {
                                 $connection->afterCommit(fn () => event(new ApplicationApproved(
-                                    ...$this->eventPayload($application, $offer, $site),
+                                    ...$this->eventPayload($application, $offer, $site, approved: true),
                                 )));
                             }
 
@@ -191,9 +191,9 @@ final class ApplyToOffer
     }
 
     /**
-     * @return array{applicationId: string, offerId: string, offerName: string, siteId: string, affiliateId: string, status: string, ownerType: string|null, ownerId: string|int|null}
+     * @return array{applicationId: string, offerId: string, offerName: string, siteId: string, affiliateId: string, status: string, occurredAt: string, ownerType: string|null, ownerId: string|int|null}
      */
-    private function eventPayload(AffiliateOfferApplication $application, OfferRecord $offer, SiteRecord $site): array
+    private function eventPayload(AffiliateOfferApplication $application, OfferRecord $offer, SiteRecord $site, bool $approved = false): array
     {
         return [
             'applicationId' => (string) $application->getKey(),
@@ -202,6 +202,7 @@ final class ApplyToOffer
             'siteId' => $site->id,
             'affiliateId' => (string) $application->affiliate_id,
             'status' => $application->status->value,
+            'occurredAt' => ($approved ? $application->approved_at ?? $application->updated_at : $application->updated_at)->toIso8601String(),
             'ownerType' => $site->ownerType,
             'ownerId' => $site->ownerId,
         ];

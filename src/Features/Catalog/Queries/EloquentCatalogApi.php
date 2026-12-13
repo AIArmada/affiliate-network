@@ -10,6 +10,7 @@ use AIArmada\AffiliateNetwork\Features\Catalog\Actions\DeleteOffer;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CreativeRecord;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
+use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferSignalReader;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCreative;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
@@ -18,7 +19,7 @@ use Carbon\CarbonImmutable;
 use LogicException;
 use RuntimeException;
 
-final class EloquentCatalogApi implements CatalogApi
+final class EloquentCatalogApi implements CatalogApi, OfferSignalReader
 {
     public function __construct(
         private readonly ResolvePublicOfferQuery $publicOffers,
@@ -151,5 +152,17 @@ final class EloquentCatalogApi implements CatalogApi
     public function countPublishedOffersUnscoped(): int
     {
         return AffiliateOffer::withoutGlobalScope(ScopesByBelongsToOwner::class)->where('status', OfferStatus::Published)->count();
+    }
+
+    public function findSignalOffer(string $id): ?array
+    {
+        $offer = AffiliateOffer::query()->withoutGlobalScopes()->whereKey($id)->first();
+
+        return $offer === null ? null : [
+            'site_id' => $offer->site_id,
+            'status' => $offer->status->value,
+            'created_at' => $offer->created_at->toIso8601String(),
+            'updated_at' => $offer->updated_at->toIso8601String(),
+        ];
     }
 }

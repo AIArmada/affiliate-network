@@ -61,6 +61,7 @@ final class ApproveApplication
                 siteId: $offer->siteId,
                 affiliateId: (string) $fresh->affiliate_id,
                 status: ApplicationStatus::Approved->value,
+                occurredAt: ($fresh->approved_at ?? $fresh->updated_at)->toIso8601String(),
                 ownerType: $site instanceof SiteRecord ? $site->ownerType : null,
                 ownerId: $site instanceof SiteRecord ? $site->ownerId : null,
             )));

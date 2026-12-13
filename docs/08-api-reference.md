@@ -252,11 +252,11 @@ Merchant postback routes register when `postbacks.enabled` is true:
 ## Events
 
 ```php
-OfferCreated(string $offerId, string $siteId, string $name, string $slug, string $status, ?string $ownerType, string|int|null $ownerId)
-OfferUpdated(...)                 // same shape
+OfferCreated(string $offerId, string $siteId, string $name, string $slug, string $status, string $occurredAt, ?string $ownerType, string|int|null $ownerId)
+OfferUpdated(...)                 // same arguments; immutable occurrenceId
 OfferInvitationCreated(string $invitationId, string $offerId, ?string $affiliateId, string $token)
-ApplicationSubmitted(string $applicationId, string $offerId, string $offerName, string $siteId, string $affiliateId, string $status, ?string $ownerType, string|int|null $ownerId)
-ApplicationApproved(...)          // same shape
+ApplicationSubmitted(string $applicationId, string $offerId, string $offerName, string $siteId, string $affiliateId, string $status, string $occurredAt, ?string $ownerType, string|int|null $ownerId)
+ApplicationApproved(...)          // same arguments; submission has immutable occurrenceId
 NetworkConversionRecorded(NetworkLegSnapshot $leg, int $counterRevenueMinor, ?string $currency, ...)
 ConversionLocked(NetworkLegSnapshot $leg)
 ConversionReversed(NetworkLegSnapshot $originalLeg, NetworkLegSnapshot $reversalLeg, string $reason)

@@ -19,6 +19,7 @@ final readonly class ApplicationApproved
         public string $siteId,
         public string $affiliateId,
         public string $status,
+        public string $occurredAt,
         public ?string $ownerType = null,
         public string | int | null $ownerId = null,
     ) {}
