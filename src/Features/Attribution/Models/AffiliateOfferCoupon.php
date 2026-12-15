@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use LogicException;
 use OwenIt\Auditing\Contracts\Auditable;
 
 /**
@@ -22,6 +23,8 @@ use OwenIt\Auditing\Contracts\Auditable;
  * @property string $offer_id
  * @property string $site_id
  * @property string $affiliate_id
+ * @property string|null $canonical_promotion_code_id
+ * @property string|null $canonical_program_id
  * @property string $code
  * @property bool $is_active
  * @property CarbonImmutable|null $starts_at
@@ -59,6 +62,8 @@ class AffiliateOfferCoupon extends Model implements Auditable
         'site_id',
         'affiliate_id',
         'code',
+        'canonical_promotion_code_id',
+        'canonical_program_id',
         'is_active',
         'starts_at',
         'ends_at',
@@ -79,6 +84,16 @@ class AffiliateOfferCoupon extends Model implements Auditable
     public function offer(): BelongsTo
     {
         return $this->belongsTo(RelatedModelResolver::resolve('offer'), 'offer_id');
+    }
+
+    protected static function booted(): void
+    {
+        static::updating(function (self $coupon): void {
+            if ($coupon->isDirty(['canonical_promotion_code_id', 'canonical_program_id'])
+                || ($coupon->canonical_promotion_code_id !== null && $coupon->isDirty(['offer_id', 'site_id', 'affiliate_id', 'code', 'starts_at', 'ends_at']))) {
+                throw new LogicException('A managed promotion mapping cannot change its canonical identity.');
+            }
+        });
     }
 
     protected function casts(): array
@@ -118,6 +133,7 @@ class AffiliateOfferCoupon extends Model implements Auditable
             startsAt: $this->starts_at,
             endsAt: $this->ends_at,
             metadata: $this->metadata,
+            canonicalPromotionCodeId: $this->canonical_promotion_code_id,
         );
     }
 }

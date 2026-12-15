@@ -10,6 +10,6 @@ final class AffiliateProfileRequired extends RuntimeException
 {
     public function __construct()
     {
-        parent::__construct('Complete affiliate registration before writing affiliate-owned network records while owner scoping is enabled.');
+        parent::__construct('Complete affiliate registration before writing affiliate-owned network records.');
     }
 }

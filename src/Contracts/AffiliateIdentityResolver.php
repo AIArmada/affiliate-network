@@ -32,14 +32,6 @@ interface AffiliateIdentityResolver
     public function lockForWrite(string $affiliateId, int $connectionIdentity): void;
 
     /**
-     * Resolve the affiliate id for a verified account email.
-     *
-     * Callers must only pass emails they have verified; the adapter
-     * matches on identity, it does not verify ownership.
-     */
-    public function findIdForVerifiedEmail(string $email): ?string;
-
-    /**
      * Whether this resolver distinguishes merchant profiles from host users.
      */
     public function requiresMerchantProfile(): bool;

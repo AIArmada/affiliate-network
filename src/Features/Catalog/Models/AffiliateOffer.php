@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Catalog\Models;
 use AIArmada\AffiliateNetwork\Data\OfferSource;
 use AIArmada\AffiliateNetwork\Data\OfferStatus;
 use AIArmada\AffiliateNetwork\Data\OfferVisibility;
+use AIArmada\AffiliateNetwork\Data\PayoutOperator;
 use AIArmada\AffiliateNetwork\Data\SiteStatus;
 use AIArmada\AffiliateNetwork\Database\Factories\AffiliateOfferFactory;
 use AIArmada\AffiliateNetwork\Features\Catalog\Actions\DeleteOfferDependents;
@@ -60,6 +61,8 @@ use OwenIt\Auditing\Contracts\Auditable;
  * @property int|null $per_affiliate_conversion_cap
  * @property int|null $monthly_payout_cap_minor
  * @property int|null $total_payout_cap_minor
+ * @property PayoutOperator $payout_operator
+ * @property string|null $managed_program_id
  * @property string|null $external_program_id
  * @property string|null $subject_type
  * @property string|null $subject_key
@@ -103,6 +106,8 @@ class AffiliateOffer extends Model implements Auditable
         return AffiliateOfferFactory::new();
     }
 
+    protected $attributes = ['payout_operator' => 'host-manual'];
+
     protected $fillable = [
         'site_id',
         'category_id',
@@ -133,6 +138,8 @@ class AffiliateOffer extends Model implements Auditable
         'ends_at',
         'published_at',
         'archived_at',
+        'payout_operator',
+        'managed_program_id',
         'external_program_id',
         'subject_type',
         'subject_key',
@@ -300,6 +307,7 @@ class AffiliateOffer extends Model implements Auditable
     {
         return [
             'status' => OfferStatus::class,
+            'payout_operator' => PayoutOperator::class,
             'visibility' => OfferVisibility::class,
             'source' => OfferSource::class,
             'rate_base_bp' => 'integer',
@@ -423,6 +431,8 @@ class AffiliateOffer extends Model implements Auditable
             perAffiliateConversionCap: $this->per_affiliate_conversion_cap,
             monthlyPayoutCapMinor: $this->monthly_payout_cap_minor,
             totalPayoutCapMinor: $this->total_payout_cap_minor,
+            payoutOperator: $this->payout_operator,
+            managedProgramId: $this->managed_program_id,
             externalProgramId: $this->external_program_id,
             subjectType: $this->subject_type,
             subjectKey: $this->subject_key,

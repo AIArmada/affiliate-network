@@ -46,10 +46,30 @@ final class TrackNetworkLinkCookie
             return $next($request);
         }
 
+        $offer = $this->catalog->findOfferUnscoped($link->offerId);
+        $clickId = null;
+        $touch = CarbonImmutable::now();
+
+        if ($offer?->managedProgramId !== null) {
+            $candidate = $request->query('an_click');
+            if (! is_string($candidate)) {
+                return $next($request);
+            }
+
+            $verified = $this->attribution->verifiedManagedLinkTouch($link, $candidate);
+
+            if ($verified === null || ! $this->validManagedTouch($link, $verified)) {
+                return $next($request);
+            }
+
+            $clickId = $candidate;
+            $touch = $verified;
+        }
+
         $subIds = $this->captureSubIds($request);
-        $clickedAt = CarbonImmutable::now()->toIso8601String();
-        $snapshot = $this->snapshot($link, $clickedAt, $subIds);
-        $cookieValue = $this->buildCookieValue($link, $clickedAt, $subIds);
+        $clickedAt = $touch->toIso8601String();
+        $snapshot = $this->snapshot($link, $clickedAt, $subIds, $clickId);
+        $cookieValue = $this->buildCookieValue($link, $clickedAt, $subIds, $clickId);
 
         $this->persistAttributionSnapshot($snapshot, true);
 
@@ -67,12 +87,6 @@ final class TrackNetworkLinkCookie
             return $next($request);
         }
 
-        $snapshot = $this->snapshotFromPayload($payload);
-
-        if ($this->cartSnapshotMatches($snapshot)) {
-            return $next($request);
-        }
-
         $link = $this->attribution->findLinkBySlugUnscoped($payload['code'], true);
 
         if (! $link instanceof OfferLinkRecord
@@ -83,9 +97,35 @@ final class TrackNetworkLinkCookie
             return $next($request);
         }
 
+        $offer = $this->catalog->findOfferUnscoped($link->offerId);
+
+        if ($offer?->managedProgramId !== null) {
+            $verified = $payload['click_id'] === null ? null : $this->attribution->verifiedManagedLinkTouch($link, $payload['click_id']);
+
+            if ($verified === null || $verified->toIso8601String() !== $payload['clicked_at'] || ! $this->validManagedTouch($link, $verified)) {
+                return $next($request);
+            }
+        }
+
+        $snapshot = $this->snapshot($link, $payload['clicked_at'], ['sub1' => $payload['sub1'], 'sub2' => $payload['sub2'], 'sub3' => $payload['sub3']], $payload['click_id']);
+
+        if ($this->cartSnapshotMatches($snapshot)) {
+            return $next($request);
+        }
+
         $this->persistAttributionSnapshot($snapshot, false);
 
         return $next($request);
+    }
+
+    private function validManagedTouch(OfferLinkRecord $link, CarbonImmutable $touch): bool
+    {
+        $now = CarbonImmutable::now();
+        $days = $this->catalog->findOfferUnscoped($link->offerId)?->cookieDays;
+        $minutes = $days === null ? (int) config('affiliate-network.cookies.ttl_minutes', 43200) : $days * 1440;
+
+        return $touch->lte($now) && ($minutes <= 0 || $touch->addMinutes($minutes)->gte($now))
+            && $this->catalog->wasOfferActiveAt($link->offerId, $touch);
     }
 
     private function resolveLinkCode(Request $request): ?string
@@ -128,13 +168,14 @@ final class TrackNetworkLinkCookie
     /**
      * @param  array{sub1: string|null, sub2: string|null, sub3: string|null}  $subIds
      */
-    private function buildCookieValue(OfferLinkRecord $link, string $clickedAt, array $subIds): string
+    private function buildCookieValue(OfferLinkRecord $link, string $clickedAt, array $subIds, ?string $clickId): string
     {
         return AttributionCookie::encode([
             'code' => (string) $link->slug,
             'affiliate_id' => $link->affiliateId,
             'offer_id' => $link->offerId,
             'clicked_at' => $clickedAt,
+            'click_id' => $clickId,
             'sub1' => $subIds['sub1'],
             'sub2' => $subIds['sub2'],
             'sub3' => $subIds['sub3'],
@@ -145,7 +186,7 @@ final class TrackNetworkLinkCookie
      * @param  array{sub1: string|null, sub2: string|null, sub3: string|null}  $subIds
      * @return array<string, mixed>
      */
-    private function snapshot(OfferLinkRecord $link, string $clickedAt, array $subIds): array
+    private function snapshot(OfferLinkRecord $link, string $clickedAt, array $subIds, ?string $clickId): array
     {
         return AttributionCookie::sign([
             'link_code' => (string) $link->slug,
@@ -153,27 +194,10 @@ final class TrackNetworkLinkCookie
             'offer_id' => $link->offerId,
             'site_id' => $link->siteId,
             'clicked_at' => $clickedAt,
+            'click_id' => $clickId,
             'sub1' => $subIds['sub1'],
             'sub2' => $subIds['sub2'],
             'sub3' => $subIds['sub3'],
-        ]);
-    }
-
-    /**
-     * @param  array{code: string, affiliate_id: string, offer_id: string, clicked_at: string, sub1: string|null, sub2: string|null, sub3: string|null}  $payload
-     * @return array<string, mixed>
-     */
-    private function snapshotFromPayload(array $payload): array
-    {
-        return AttributionCookie::sign([
-            'link_code' => $payload['code'],
-            'affiliate_id' => $payload['affiliate_id'],
-            'offer_id' => $payload['offer_id'],
-            'site_id' => null,
-            'clicked_at' => $payload['clicked_at'],
-            'sub1' => $payload['sub1'],
-            'sub2' => $payload['sub2'],
-            'sub3' => $payload['sub3'],
         ]);
     }
 

@@ -251,7 +251,13 @@ handle. Issued URLs keep their stored handle snapshot.
 | `same_site` | `SameSite` attribute | `lax` |
 | `respect_dnt` | Honor Do Not Track | `false` |
 
+### Affiliates Integration
+
+`integrations.affiliates.enabled` defaults to `false`. Enable explicitly in the host configuration when both packages are installed. Missing engine contracts fail boot; merely installing Affiliates does not select integrated behavior.
+
 ### Checkout Integration
+
+Local checkout requires the explicitly enabled Affiliates integration.
 
 | Key | Description | Default |
 |-----|-------------|---------|

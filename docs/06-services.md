@@ -83,7 +83,7 @@ result is auto-approved.
 | `CreateOfferLink` | `execute(string $offerId, string $affiliateId, array $options = []): AffiliateOfferLink` |
 | `CreateCreativeLink` | `execute(string $creativeId, string $affiliateId, array $options = []): AffiliateOfferLink` |
 | `DeactivateOfferLink` | `execute(string $linkId): void` |
-| `IncrementLinkClicks` | `execute(string $linkId): void` |
+| `SynchronizeLinkClicks` | `execute(string $publicLinkId, string $subjectType, string $subjectId, string $clickId): void` — project the persisted Links human-click total without incrementing on replay. |
 | `RecordLinkCounters` | `execute(string $linkId, int $revenueDeltaMinor, int $conversionDelta = 1): void` |
 | `RecountLinkCounters` | `execute(string $linkId, int $conversions, int $revenueMinor): void` |
 | `DeleteOfferLinks` | `execute(string $offerId): void` |
@@ -98,18 +98,18 @@ result is auto-approved.
 
 | Action | Signature |
 |---|---|
-| `RecordNetworkConversion` | `execute(string $offerId, string $affiliateId, int $revenueMinor, ?string $currency, string $externalReference, string $eventType = 'purchase', LegStatus $status = LegStatus::Posted, ?string $linkId = null, ?string $couponCode = null, ?string $linkCode = null, ?string $subId = null, ?string $subId2 = null, ?string $subId3 = null, array $metadata = []): NetworkConversionLeg` |
-| `PostConversionLeg` | `execute(string $offerId, string $affiliateId, int $revenueMinor, ?string $currency, string $externalReference, string $eventType = 'purchase', LegStatus $status = LegStatus::Posted, ?string $linkId = null, ?string $couponId = null, ?string $couponCode = null, ?string $siteId = null, ?string $linkCode = null, ?string $subId = null, ?string $subId2 = null, ?string $subId3 = null, array $metadata = [], ?CarbonImmutable $occurredAt = null): NetworkConversionLeg` |
+| `RecordNetworkConversion` | `execute(string $offerId, string $affiliateId, int $revenueMinor, ?string $currency, string $externalReference, string $eventType = 'purchase', LegStatus $status = LegStatus::Posted, ?string $linkId = null, ?string $couponCode = null, ?string $linkCode = null, ?string $subId = null, ?string $subId2 = null, ?string $subId3 = null, array $metadata = [], ?string $country = null, ?string $channel = null, ?string $device = null, ?CarbonImmutable $occurredAt = null, ?ExternalCommissionOutcome $externalCommission = null): NetworkConversionLeg` |
+| `PostConversionLeg` | `execute(string $offerId, string $affiliateId, int $revenueMinor, ?string $currency, string $externalReference, string $eventType = 'purchase', LegStatus $status = LegStatus::Posted, ?string $linkId = null, ?string $couponCode = null, ?string $siteId = null, ?string $linkCode = null, ?string $subId = null, ?string $subId2 = null, ?string $subId3 = null, array $metadata = [], ?CarbonImmutable $occurredAt = null, ?string $country = null, ?string $channel = null, ?string $device = null, ?ExternalCommissionOutcome $externalCommission = null): NetworkConversionLeg` |
 | `ConfirmConversionLeg` | `execute(NetworkConversionLeg $leg, array $decisionMetadata = []): NetworkConversionLeg` |
 | `SupersedeConversionLeg` | `execute(NetworkConversionLeg $leg, string $reason, array $decisionMetadata = []): NetworkConversionLeg` |
 | `LockMaturedLegs` | `execute(?CarbonImmutable $asOf = null): list<string>` |
 | `ReverseConversionLeg` | `execute(string $legId, string $reason): NetworkConversionLeg` |
-| `AdjustConversionLeg` | `execute(string $legId, string $adjustmentReference, int $deltaRevenueMinor, string $reason): NetworkConversionLeg` |
+| `AdjustConversionLeg` | `execute(string $legId, string $adjustmentReference, ?int $deltaRevenueMinor, string $reason, ?int $newRevenueMinor = null, ?int $newCommissionMinor = null, ?string $commissionEvidenceReference = null): NetworkConversionLeg` |
 | `FulfillConversionLeg` | `execute(string $legId, ?string $reference = null): NetworkConversionLeg` |
 | `CheckOfferCaps` | `checkReason(string $offerId, ?string $affiliateId = null, int $proposedPayoutMinor = 0, ?CarbonImmutable $at = null): ?string`; `check(...): void` |
 | `GenerateMerchantStatement` | `execute(string $siteId, string $currency, CarbonImmutable $periodStart, CarbonImmutable $periodEnd): MerchantStatement` |
 | `IssueMerchantStatement` | `execute(string $statementId): MerchantStatement`; `assertIssuable(MerchantStatement $statement): void` |
-| `MarkMerchantStatementPaid` | `execute(string $statementId, ?string $paymentReference = null): MerchantStatement` |
+| `RecordMerchantPayment` | `execute(string $statementId, string $paymentReference): MerchantStatement`; requires a bound `MerchantPaymentVerifier` returning independently verified evidence for the exact statement, site, currency and positive amount no greater than the outstanding commission. Partial receipts accumulate and do not release creator payouts until the statement is fully settled. |
 | `VoidMerchantStatement` | `execute(string $statementId): MerchantStatement` |
 | `ReconcileOfferLedger` | `execute(string $offerId, bool $repairCounters = false): array` |
 | `RecordOrderAttribution` | `writeTouch(Order $order, ?string $clickedAt): void`; `writeAttribution(Order $order, array $attribution): void`; `writeDecision(Order $order, array $metadata, string $winner, string $reason): void` |
@@ -118,8 +118,10 @@ result is auto-approved.
 > `RecordNetworkConversion` and `PostConversionLeg` take **scalar IDs** —
 > `(string $offerId, string $affiliateId, ...)` — never an `AffiliateOfferLink`
 > model. Pass `$link->getKey()` as `$linkId`. The `network` link id may be omitted
-> for coupon-only attributions; supply `couponCode` (and `couponId` on
-> `PostConversionLeg`) instead.
+> for coupon-only attributions; supply `couponCode` on
+> `PostConversionLeg` instead.
+
+Adjustments reserve or release merchant prepaid funding in the same transaction as their ledger companion. Positive adjustments must respect merchant spend and offer payout caps; they do not consume another conversion slot. Monetary cap totals include signed adjustment companions in their posting period but not reversal companions, retaining the existing gross conversion-count policy.
 
 ### Postbacks
 
@@ -136,7 +138,7 @@ result is auto-approved.
 |---|---|
 | `OfferDiscoveryQuery` | `execute(OfferDiscoveryFilter $filter): OfferDiscoveryPage` |
 | `OfferMetricsQuery` | `forOffer(OfferRecord $offer, int $windowDays = 30): OfferPerformanceMetrics`; `batch(array $offers, int $windowDays = 30): array<string, OfferPerformanceMetrics>` |
-| `CreatorBalancesQuery` | `for(string $affiliateId): array<string, CreatorBalanceSummary>` |
+| `CreatorCommercialSummaryQuery` | `for(string $affiliateId): array<string, CreatorCommercialSummary>` |
 | `LedgerReconciliationQuery` | `reconcileLink(string $linkId): array`; `reconcileOffer(string $offerId): array`; `computeCounters(string $linkId): array` |
 | `MerchantReceivablesQuery` | `execute(): array` |
 | `ResolveLegOwnerQuery` | `forLeg(NetworkConversionLeg $leg): ?Model` |
@@ -207,9 +209,9 @@ use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 
 | Contract | Methods |
 |---|---|
-| `AffiliateIdentityResolver` | `find(string): ?NetworkAffiliate`, `findAccessible(string): ?NetworkAffiliate`, `lockForWrite(string): void`, `findIdForVerifiedEmail(string): ?string`, `requiresMerchantProfile(): bool`, `hasMerchantProfile(string): bool` |
-| `NetworkLedger` | `post(NetworkConversionDraft): ?NetworkPostedConversion`, `findPosted(string, string, string $eventType): ?NetworkPostedConversion`, `voidPosting(string, string, string, string $eventType): ?NetworkPostedConversion`, `adjustPosting(sourceRef, externalReference, adjustmentReference, deltaRevenueMinor, deltaCommissionMinor, reason, eventType): ?NetworkPostedConversion`, `rowsForLink(string): array`, `postingsForExternalReference(string): array` |
-| `Fulfillment` | `fulfillsAutomatically(): bool`, `fulfill(NetworkLegSnapshot, ?string $reference = null): FulfillmentResult` |
+| `AffiliateIdentityResolver` | `find(string): ?NetworkAffiliate`, `findAccessible(string): ?NetworkAffiliate`, `lockForWrite(string): void`, `requiresMerchantProfile(): bool`, `hasMerchantProfile(string): bool` |
+| `NetworkLedger` | `post(NetworkConversionDraft): ?NetworkPostedConversion`, `findPosted(siteId, externalReference, eventType): ?NetworkPostedConversion`, `voidPosting(siteId, externalReference, reason, eventType): ?NetworkPostedConversion`, `adjustPosting(siteId, externalReference, adjustmentReference, deltaRevenueMinor, deltaCommissionMinor, reason, eventType): ?NetworkPostedConversion`, `rowsForLink(string): array`, `postingsForExternalReference(string): array` |
+| `Fulfillment` | `fulfillsAutomatically(PayoutOperator): bool`, `fulfill(NetworkLegSnapshot, ?string $reference = null): FulfillmentResult` |
 | `CatalogReader` | `snapshot(SiteCatalogEndpoint, string $programId): array`, `programIds(SiteCatalogEndpoint): array` |
 | `DnsResolver` | `getTxtRecords(string $hostname): array` |
 | `SiteContentClient` | `fetch(string $domain, string $path): ?string` |
@@ -219,8 +221,8 @@ use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 
 ## Drivers
 
-- `Drivers/Affiliates\{AffiliatesIdentityDriver, AffiliatesLedgerDriver, AffiliatesCatalogDriver, EnginePayoutFulfillmentDriver}` — bound when the affiliates engine is active.
-- `Drivers/UserKeyIdentityDriver` — standalone identity fallback (stable `creator-{hash}` handles).
+- `Drivers/Affiliates\{AffiliatesIdentityDriver, AffiliatesLedgerDriver, AffiliatesCatalogDriver, AffiliateLedgerFulfillmentDriver}` — bound when the affiliates engine is active.
+- `Drivers/UserKeyIdentityDriver` — explicit standalone identity adapter (stable `creator-{hash}` handles).
 - `Drivers/HttpCreatorPostbackDriver` — SSRF-guarded outbound creator callbacks.
 - `Drivers/HttpSiteContentDriver`, `Drivers/NativeDnsDriver`, `Drivers/RemoteCatalogHttpDriver` — verification and catalog HTTP/DNS.
 - `Drivers/HostManualFulfillmentDriver`, `Drivers/CommunicationsNotificationDriver` — standalone fulfillment and optional notifications.
@@ -256,9 +258,8 @@ are dispatched through `NotificationDispatcher` when
 `Data\*` ships 11 backed enums (`ApplicationStatus`, `CreativeType`, `LegStatus`,
 `OfferSource`, `OfferStatus`, `OfferVisibility`, `PostbackDeliveryStatus`,
 `PostbackEventType`, `SettlementStatus`, `SiteStatus`, `SiteSyncStatus`) plus
-`final readonly` DTOs: `NetworkAffiliate`, `NetworkConversionDraft`,
-`NetworkLegSnapshot`, `NetworkPostedConversion`, `AttributionDecision`,
-`CreatorBalanceSummary`, `CreatorPostbackResponse`, `FulfillmentReceipt`,
+`final readonly` DTOs: `NetworkAffiliate`, `NetworkConversionDraft` (required merchant site ID and separate tracking reference),
+`NetworkLegSnapshot`, `NetworkPostedConversion`, `CreatorCommercialSummary`, `CreatorPostbackResponse`, `FulfillmentReceipt`,
 `FulfillmentResult`, `MerchantStatementSummary`, `NotificationPayload`,
 `OfferDiscoveryFilter`, `OfferPerformanceMetrics`, `RestrictionContext`,
 `SiteCatalogEndpoint`, `SiteVerificationTarget`.
@@ -268,7 +269,6 @@ are dispatched through `NotificationDispatcher` when
 | Before | After |
 |---|---|
 | `Actions\RecordNetworkConversion::run($link, ...)` | `Features\Ledger\Actions\RecordNetworkConversion::execute(string $offerId, string $affiliateId, ...)` |
-| `Services\CreatorBalances::for(...)` | `Features\Ledger\Queries\CreatorBalancesQuery::for(...)` |
 | `Services\NetworkLedgerReconciliationService` | `Features\Ledger\Queries\LedgerReconciliationQuery` and `ReconcileOfferLedger` |
 | `Enums\{OfferStatus,SiteStatus,…}` | `Data\{OfferStatus,SiteStatus,…}` |
 | `Models\*` | `Features\<Feature>\Models\*` |
@@ -280,3 +280,10 @@ are dispatched through `NotificationDispatcher` when
 There are no aliases or compatibility shims. Update imports directly.
 
 `UpsertOfferDeal` serializes concurrent submissions on the owning offer row, including when no active deal exists. The offer and deal must share the same database connection. Existing dated deal records are not collapsed or constrained by a new uniqueness policy.
+
+Payout operator is an explicit offer setting (`host-manual` or `affiliate-ledger`), copied onto each financial leg and inherited by adjustments and reversals. Changing an offer affects new obligations only. Local managed catalog sync selects `affiliate-ledger`; external catalog sync selects `host-manual`. Merely enabling the Affiliates integration does not change an existing obligation's operator. A selected but unavailable ledger fails closed. Fulfillment receipts record a handoff or operator evidence, not independent confirmation of cash payment.
+
+
+### Independent merchant payment confirmation
+
+The host binds `MerchantPaymentVerifier` to a trusted payment-provider or reconciliation implementation. A reference entered by an operator is only a lookup key, never proof of payment. Verified receipts can be partial; each provider transaction is allocated once, and the statement becomes paid only when the immutable receipt total equals the amount due. The verifier must return a confirmed `VerifiedMerchantPayment` from an independent source; a missing verifier, unavailable evidence, mismatched amount, currency, merchant or statement, future confirmation, or reused provider transaction fails closed. The confirmation identity is unique across statements. A paid status alone does not unlock pay-when-paid creator fulfillment. The Filament verify-payment action is available only when the verifier is bound. No payment provider is enabled by default. Zero/negative net statements require a separate credit/noncash reconciliation policy; they are not cash payments.

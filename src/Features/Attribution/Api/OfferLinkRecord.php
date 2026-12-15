@@ -26,5 +26,6 @@ final readonly class OfferLinkRecord
         public bool $isActive,
         public bool $isExpired,
         public ?array $metadata,
+        public ?string $canonicalTrackingLinkId = null,
     ) {}
 }

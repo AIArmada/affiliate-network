@@ -103,20 +103,6 @@ final class UserKeyIdentityDriver implements AffiliateIdentityResolver
         $instance->newQuery()->whereKey($affiliateId)->lockForUpdate()->first();
     }
 
-    public function findIdForVerifiedEmail(string $email): ?string
-    {
-        $model = $this->userModelClass();
-
-        if ($model === null) {
-            return null;
-        }
-
-        $instance = new $model;
-        $keys = $instance->newQuery()->where('email', $email)->limit(2)->pluck($instance->getKeyName());
-
-        return $keys->count() === 1 ? (string) $keys->first() : null;
-    }
-
     public function requiresMerchantProfile(): bool
     {
         return false;

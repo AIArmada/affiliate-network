@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Features\Enrollment\Api;
 
 use AIArmada\AffiliateNetwork\Data\ApplicationStatus;
+use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
 use Carbon\CarbonImmutable;
 
 interface EnrollmentApi
@@ -12,6 +13,8 @@ interface EnrollmentApi
     public function isApprovedForOffer(string $offerId, string $affiliateId): bool;
 
     public function isApprovedForOfferUnscoped(string $offerId, string $affiliateId): bool;
+
+    public function allowsPromotionUnscoped(OfferRecord $offer, string $affiliateId, ?int $connectionIdentity = null): bool;
 
     public function hasAppliedForOffer(string $offerId, string $affiliateId): bool;
 
@@ -24,11 +27,21 @@ interface EnrollmentApi
     public function applicationStatusMap(string $affiliateId, array $offerIds): array;
 
     /**
+     * Read the current creator's applications across merchant owners.
+     *
+     * @param  array<int, string>  $offerIds
+     * @return array<string, ApplicationStatus|null>
+     */
+    public function creatorApplicationStatusMap(string $affiliateId, array $offerIds): array;
+
+    /**
      * @return array<int, string>
      */
     public function approvedOfferIds(string $affiliateId, int $limit = 500): array;
 
     public function activeDealFor(string $offerId, string $affiliateId, ?CarbonImmutable $at = null): ?DealRateOverride;
+
+    public function lockedDealForAcceptance(string $offerId, string $affiliateId, CarbonImmutable $at, int $connectionIdentity): ?DealRateOverride;
 
     public function deleteForOffer(string $offerId): void;
 

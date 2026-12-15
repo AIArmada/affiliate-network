@@ -4,14 +4,24 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Enrollment\Queries;
 
+use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
 use AIArmada\AffiliateNetwork\Data\ApplicationStatus;
+use AIArmada\AffiliateNetwork\Data\OfferVisibility;
+use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\DealRateOverride;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferApplication;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferDeal;
+use AIArmada\CommerceSupport\Support\OwnerContext;
+use AIArmada\CommerceSupport\Support\OwnerScopeConfigFactory;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
+use LogicException;
 
 final class ApplicationStatusQuery
 {
+    public function __construct(private readonly AffiliateIdentityResolver $identities) {}
+
     public function isApprovedForOffer(string $offerId, string $affiliateId): bool
     {
         return AffiliateOfferApplication::query()
@@ -29,6 +39,30 @@ final class ApplicationStatusQuery
             ->where('affiliate_id', $affiliateId)
             ->where('status', ApplicationStatus::Approved)
             ->exists();
+    }
+
+    public function allowsPromotionUnscoped(OfferRecord $offer, string $affiliateId, ?int $connectionIdentity = null): bool
+    {
+        $query = AffiliateOfferApplication::query()
+            ->withoutGlobalScopes()
+            ->where('offer_id', $offer->id)
+            ->where('affiliate_id', $affiliateId);
+
+        if ($connectionIdentity !== null) {
+            $connection = $query->getModel()->getConnection();
+
+            if (spl_object_id($connection) !== $connectionIdentity || $connection->transactionLevel() === 0) {
+                throw new LogicException('Promotion permission requires a shared active transaction.');
+            }
+
+            $query->sharedLock();
+        }
+
+        $application = $query->first(['status']);
+
+        return $application === null
+            ? ! $offer->requiresApproval && $offer->visibility === OfferVisibility::Public
+            : $application->isApproved();
     }
 
     public function hasAppliedForOffer(string $offerId, string $affiliateId): bool
@@ -55,6 +89,41 @@ final class ApplicationStatusQuery
      */
     public function applicationStatusMap(string $affiliateId, array $offerIds): array
     {
+        return $this->statusMap(AffiliateOfferApplication::query(), $affiliateId, $offerIds);
+    }
+
+    /**
+     * @param  array<int, string>  $offerIds
+     * @return array<string, ApplicationStatus|null>
+     */
+    public function creatorApplicationStatusMap(string $affiliateId, array $offerIds): array
+    {
+        $config = OwnerScopeConfigFactory::fromConfig('affiliate-network.owner');
+        $owner = OwnerContext::resolveConfigured($config);
+
+        if ($config->enabled) {
+            OwnerContext::assertResolvedOrExplicitGlobal($owner);
+        }
+
+        $identity = $this->identities->findAccessible($affiliateId);
+
+        if ($identity === null || ($config->enabled && (
+            $identity->ownerType !== $owner?->getMorphClass()
+            || (string) $identity->ownerId !== (string) $owner?->getKey()
+        ))) {
+            throw new AuthorizationException('The affiliate does not belong to the current creator.');
+        }
+
+        return $this->statusMap(AffiliateOfferApplication::query()->withoutOwnerScope(), $affiliateId, $offerIds);
+    }
+
+    /**
+     * @param  Builder<AffiliateOfferApplication>  $query
+     * @param  array<int, string>  $offerIds
+     * @return array<string, ApplicationStatus|null>
+     */
+    private function statusMap(Builder $query, string $affiliateId, array $offerIds): array
+    {
         $map = [];
 
         foreach ($offerIds as $offerId) {
@@ -65,7 +134,7 @@ final class ApplicationStatusQuery
             return $map;
         }
 
-        foreach (AffiliateOfferApplication::query()
+        foreach ($query
             ->where('affiliate_id', $affiliateId)
             ->whereIn('offer_id', array_keys($map))
             ->pluck('status', 'offer_id') as $offerId => $status) {
@@ -93,9 +162,25 @@ final class ApplicationStatusQuery
 
     public function activeDealFor(string $offerId, string $affiliateId, ?CarbonImmutable $at = null): ?DealRateOverride
     {
-        $at ??= CarbonImmutable::now();
+        return $this->resolveDeal(AffiliateOfferDeal::query(), $offerId, $affiliateId, $at ?? CarbonImmutable::now());
+    }
 
-        $deals = AffiliateOfferDeal::query()
+    public function lockedDealForAcceptance(string $offerId, string $affiliateId, CarbonImmutable $at, int $connectionIdentity): ?DealRateOverride
+    {
+        $query = AffiliateOfferDeal::query()->withoutOwnerScope();
+        $connection = $query->getModel()->getConnection();
+
+        if (spl_object_id($connection) !== $connectionIdentity || $connection->transactionLevel() === 0) {
+            throw new LogicException('Commercial deal resolution requires a shared active transaction.');
+        }
+
+        return $this->resolveDeal($query->sharedLock(), $offerId, $affiliateId, $at);
+    }
+
+    /** @param Builder<AffiliateOfferDeal> $query */
+    private function resolveDeal(Builder $query, string $offerId, string $affiliateId, CarbonImmutable $at): ?DealRateOverride
+    {
+        $deals = $query
             ->where('offer_id', $offerId)
             ->where('affiliate_id', $affiliateId)
             ->where('is_active', true)

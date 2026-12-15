@@ -4,14 +4,21 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Ledger\Actions;
 
+use AIArmada\AffiliateNetwork\Data\ExternalCommissionOutcome;
+use AIArmada\AffiliateNetwork\Data\ExternalServiceSubject;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
+use AIArmada\AffiliateNetwork\Exceptions\CommercialEventConflict;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
+use AIArmada\AffiliateNetwork\Features\Enrollment\Api\EnrollmentApi;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLegOwnerQuery;
+use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLocalOrderLeg;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
+use AIArmada\AffiliateNetwork\Platform\AffiliateProfileGuard;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use RuntimeException;
 
 final class ConfirmConversionLeg
 {
@@ -19,6 +26,10 @@ final class ConfirmConversionLeg
         private readonly CatalogApi $catalog,
         private readonly SitesApi $sites,
         private readonly ResolveLegOwnerQuery $owners,
+        private readonly ReserveConversionFunding $funding,
+        private readonly ResolveManagedCommission $managed,
+        private readonly AffiliateProfileGuard $profiles,
+        private readonly EnrollmentApi $enrollments,
     ) {}
 
     /**
@@ -34,7 +45,11 @@ final class ConfirmConversionLeg
      */
     private function confirm(NetworkConversionLeg $leg, array $decisionMetadata): NetworkConversionLeg
     {
-        return DB::transaction(function () use ($leg, $decisionMetadata): NetworkConversionLeg {
+        $connection = $leg->getConnection();
+
+        return $connection->transaction(function () use ($leg, $decisionMetadata, $connection): NetworkConversionLeg {
+            $order = $leg->local_order_id === null ? null : app(ResolveLocalOrderLeg::class)->lockOrder($leg->local_order_id, spl_object_id($connection));
+            $this->profiles->lockForWrite($leg->affiliate_id, spl_object_id($connection));
             $locked = NetworkConversionLeg::query()
                 ->withoutGlobalScopes()
                 ->whereKey($leg->getKey())
@@ -45,33 +60,112 @@ final class ConfirmConversionLeg
                 return $locked;
             }
 
-            $offer = $this->catalog->findOfferUnscoped((string) $locked->offer_id);
-            $site = $locked->site_id === null ? null : $this->sites->findByIdUnscoped((string) $locked->site_id);
+            $offer = $this->catalog->lockOfferUnscoped((string) $locked->offer_id, spl_object_id($connection));
+            $siteId = $locked->site_id ?? throw new InvalidArgumentException('Conversion confirmation requires a merchant site.');
+            $site = $this->sites->lockSiteUnscoped($siteId, spl_object_id($connection));
 
             $lockingDays = $this->lockingDays($offer?->lockingDays, $site?->defaultLockingDays);
             $occurredAt = $locked->occurred_at ?? CarbonImmutable::now();
+            unset($decisionMetadata['local_attribution_evidence'], $decisionMetadata['source_event_evidence'], $decisionMetadata['source_correction_evidence'], $decisionMetadata['managed_commission_schedule'], $decisionMetadata['external_commission_outcome'], $decisionMetadata['external_service_evidence'], $decisionMetadata['fulfilled'], $decisionMetadata['unfulfillable'], $decisionMetadata['reconciliation_required'], $decisionMetadata['adjustment_reference'], $decisionMetadata['adjustment_reason'], $decisionMetadata['reverses_id'], $decisionMetadata['superseded_reason']);
             $metadata = array_merge($locked->metadata ?? [], $decisionMetadata);
 
-            if ($lockingDays > 0) {
+            if ($offer === null || $offer->managedProgramId !== $locked->managed_program_id || $offer->siteId !== $siteId || $offer->payoutOperator !== $locked->payout_operator) {
+                throw new InvalidArgumentException('The conversion program authority no longer matches its offer.');
+            }
+
+            if ($locked->managed_program_id !== null) {
+                if ($order === null || $locked->local_order_id !== (string) $order->getKey()) {
+                    throw new CommercialEventConflict('Managed provisional confirmation requires its bound native order.');
+                }
+
+                $decision = app(ResolveLocalOrderLeg::class)->assertDecision($order, $locked, 'network');
+                $metadata = array_merge($metadata, $decision);
+
+                if ($site === null) {
+                    throw new InvalidArgumentException('Managed conversion requires a merchant site.');
+                }
+
+                $allocation = $this->managed->execute(
+                    $offer,
+                    $site,
+                    (string) $locked->affiliate_id,
+                    $locked->revenue_minor,
+                    $locked->commission_currency,
+                    $locked->event_type,
+                    $occurredAt,
+                    true,
+                    spl_object_id($connection),
+                );
+                if ($allocation['grantId'] !== $locked->participation_grant_id || ($allocation['grantId'] !== null && ($occurredAt->gt(CarbonImmutable::now()) || ! $this->enrollments->allowsPromotionUnscoped($offer, $locked->affiliate_id, spl_object_id($connection))))) {
+                    throw new InvalidArgumentException('Conversion participation changed before confirmation.');
+                }
+
+                $metadata['managed_commission_schedule'] = $allocation['schedule'];
                 $locked->forceFill([
+                    'participation_accepted_at' => $allocation['grantId'] !== null ? CarbonImmutable::now() : null,
+                    'commission_minor' => $allocation['commission'],
+                    'fee_minor' => $allocation['fee'],
+                    'fee_bp' => $allocation['feeBp'],
+                    'payout_minor' => $allocation['payout'],
+                ]);
+            } else {
+                if (ExternalServiceSubject::applies($locked->event_type) && $locked->external_service_evidence_key === null) {
+                    throw new InvalidArgumentException('External service confirmation requires accepted independent evidence.');
+                }
+
+                $outcome = $locked->metadata['external_commission_outcome'] ?? null;
+
+                if (! is_array($outcome)) {
+                    throw new InvalidArgumentException('An external conversion cannot be confirmed without an authoritative commission outcome.');
+                }
+
+                $external = ExternalCommissionOutcome::fromArray($outcome);
+                $external->assertEvent($siteId, $locked->external_reference, $locked->event_type);
+
+                if ($external->commissionMinor !== $locked->commission_minor || $external->currency !== $locked->commission_currency) {
+                    throw new InvalidArgumentException('External commission evidence does not match the provisional conversion.');
+                }
+            }
+
+            if ($locked->commission_minor > 0 && $site?->budgetCurrency !== null && mb_strtoupper($site->budgetCurrency) !== $locked->commission_currency) {
+                throw new InvalidArgumentException('Commission currency does not match merchant funding currency.');
+            }
+
+            $this->funding->execute(
+                (string) $locked->offer_id,
+                (string) $locked->affiliate_id,
+                $siteId,
+                $locked->commission_minor,
+                $locked->payout_minor,
+                $locked->commission_currency,
+                $occurredAt,
+                spl_object_id($connection),
+            );
+
+            if ($lockingDays > 0) {
+                if (! $locked->forceFill([
                     'status' => LegStatus::Pending,
                     'locks_at' => $occurredAt->addDays($lockingDays),
                     'locked_at' => null,
                     'metadata' => $metadata === [] ? null : $metadata,
-                ])->save();
+                ])->save()) {
+                    throw new RuntimeException('Conversion confirmation was cancelled.');
+                }
 
                 return $locked;
             }
 
-            $locked->forceFill([
+            if (! $locked->forceFill([
                 'status' => LegStatus::Posted,
                 'locks_at' => null,
                 'locked_at' => CarbonImmutable::now(),
                 'metadata' => $metadata === [] ? null : $metadata,
-            ])->save();
+            ])->save()) {
+                throw new RuntimeException('Conversion confirmation was cancelled.');
+            }
 
             return $locked;
-        });
+        }, attempts: 3);
     }
 
     private function lockingDays(?int $offerLockingDays, ?int $siteLockingDays): int

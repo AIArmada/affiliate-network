@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Ledger\Actions;
 
-use AIArmada\AffiliateNetwork\Data\LegStatus;
 use AIArmada\AffiliateNetwork\Data\SettlementStatus;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
@@ -67,20 +66,23 @@ final class GenerateMerchantStatement
                         'payout_minor' => 0,
                     ]);
 
+                    if (! $statement->exists) {
+                        throw new LogicException('Merchant statement creation was cancelled.');
+                    }
+
                     $query = NetworkConversionLeg::query()
                         ->withoutGlobalScopes()
                         ->where('site_id', $siteId)
                         ->where('commission_currency', $currency)
-                        ->where('status', LegStatus::Posted)
+                        ->billable()
                         ->whereNull('statement_id')
-                        ->where(static fn ($query) => $query->whereNull('parent_leg_id')->orWhereNotNull('adjustment_sequence'))
                         ->whereBetween('occurred_at', [$periodStart, $periodEnd]);
 
                     do {
                         $ids = (clone $query)->orderBy('id')->limit(1000)->lockForUpdate()->pluck('id');
 
                         if ($ids->isNotEmpty()) {
-                            (clone $query)->whereIn('id', $ids->all())->update(['statement_id' => $statement->getKey()]);
+                            (clone $query)->whereIn('id', $ids->all())->update(['statement_id' => $statement->getKey(), 'statement_recognized' => true]);
                         }
                     } while ($ids->count() === 1000);
 
@@ -89,22 +91,24 @@ final class GenerateMerchantStatement
                         ->where('statement_id', $statement->getKey())
                         ->toBase()
                         ->selectRaw('COUNT(CASE WHEN parent_leg_id IS NULL THEN 1 END) AS leg_count')
-                        ->selectRaw('COALESCE(SUM(revenue_minor), 0) AS gross_revenue_minor')
-                        ->selectRaw('COALESCE(SUM(commission_minor), 0) AS commission_minor')
-                        ->selectRaw('COALESCE(SUM(fee_minor), 0) AS fee_minor')
-                        ->selectRaw('COALESCE(SUM(payout_minor), 0) AS payout_minor')
+                        ->selectRaw('COALESCE(SUM(COALESCE(statement_credit_revenue_minor, revenue_minor)), 0) AS gross_revenue_minor')
+                        ->selectRaw('COALESCE(SUM(COALESCE(statement_credit_commission_minor, commission_minor)), 0) AS commission_minor')
+                        ->selectRaw('COALESCE(SUM(COALESCE(statement_credit_fee_minor, fee_minor)), 0) AS fee_minor')
+                        ->selectRaw('COALESCE(SUM(COALESCE(statement_credit_payout_minor, payout_minor)), 0) AS payout_minor')
                         ->first();
 
-                    $statement->forceFill([
+                    if (! $statement->forceFill([
                         'leg_count' => (int) ($totals->leg_count ?? 0),
                         'gross_revenue_minor' => (int) ($totals->gross_revenue_minor ?? 0),
                         'commission_minor' => (int) ($totals->commission_minor ?? 0),
                         'fee_minor' => (int) ($totals->fee_minor ?? 0),
                         'payout_minor' => (int) ($totals->payout_minor ?? 0),
-                    ])->save();
+                    ])->save()) {
+                        throw new LogicException('Merchant statement totals persistence was cancelled.');
+                    }
 
                     return $statement->refresh();
-                });
+                }, attempts: 3);
             } catch (UniqueConstraintViolationException $exception) {
                 if ($attempt >= 3) {
                     throw $exception;

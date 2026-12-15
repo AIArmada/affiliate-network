@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Database\Factories;
 
 use AIArmada\AffiliateNetwork\Data\SettlementStatus;
+use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantPayment;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Sites\Models\AffiliateSite;
 use Carbon\CarbonImmutable;
@@ -43,7 +44,7 @@ class MerchantStatementFactory extends Factory
             'issued_at' => null,
             'due_at' => null,
             'paid_at' => null,
-            'payment_reference' => null,
+            'received_minor' => 0,
             'metadata' => null,
         ];
     }
@@ -74,15 +75,30 @@ class MerchantStatementFactory extends Factory
         ]);
     }
 
-    public function paid(): static
+    public function paid(?string $reference = null): static
     {
-        return $this->state(fn (array $attributes) => [
+        return $this->state(fn (array $attributes): array => [
             'status' => SettlementStatus::Paid,
+            'commission_minor' => 1000,
             'issued_at' => CarbonImmutable::now()->subDays(10),
             'due_at' => CarbonImmutable::now()->addDays(20),
             'paid_at' => CarbonImmutable::now(),
-            'payment_reference' => 'PAY-' . Str::upper(Str::random(8)),
-        ]);
+            'received_minor' => fn (array $attributes): int => (int) $attributes['commission_minor'],
+        ])->afterCreating(function (MerchantStatement $statement) use ($reference): void {
+            $transactionId = Str::uuid()->toString();
+
+            MerchantPayment::create([
+                'statement_id' => $statement->id,
+                'site_id' => $statement->site_id,
+                'currency' => $statement->currency,
+                'amount_minor' => $statement->commission_minor,
+                'reference' => $reference ?? 'PAY-' . Str::upper(Str::random(8)),
+                'provider' => 'test-provider',
+                'transaction_id' => $transactionId,
+                'confirmation_key' => hash('sha256', json_encode(['test-provider', $transactionId], JSON_THROW_ON_ERROR)),
+                'confirmed_at' => $statement->paid_at,
+            ]);
+        });
     }
 
     public function void(): static

@@ -8,8 +8,8 @@ use AIArmada\AffiliateNetwork\Contracts\AffiliateReferenceReader;
 use AIArmada\AffiliateNetwork\Events\NetworkConversionRecorded;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\ConversionSignalReader;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\LedgerApi;
+use AIArmada\AffiliateNetwork\Features\Ledger\Api\MerchantReceivables;
 use AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Listeners\NotifyNetworkConversion;
-use AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Listeners\ReverseNetworkConversion;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Queries\EloquentLedgerApi;
@@ -25,6 +25,7 @@ final class FeatureServiceProvider extends ServiceProvider
 
         $app->tag([Queries\LedgerAffiliateReferences::class], AffiliateReferenceReader::class);
         $app->bind(LedgerApi::class, EloquentLedgerApi::class);
+        $app->bind(MerchantReceivables::class, Queries\MerchantReceivablesQuery::class);
         $app->bind(ConversionSignalReader::class, EloquentLedgerApi::class);
 
         config([
@@ -35,20 +36,7 @@ final class FeatureServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        $app = $this->app;
-
         $this->loadRoutes();
-
-        if ($this->affiliatesLoaded()) {
-            $reversalEventClass = 'AIArmada\\Affiliates\\Events\\AffiliateConversionReversed';
-
-            if (class_exists($reversalEventClass)) {
-                Event::listen(
-                    $reversalEventClass,
-                    ReverseNetworkConversion::class,
-                );
-            }
-        }
 
         Event::listen(NetworkConversionRecorded::class, NotifyNetworkConversion::class);
     }
@@ -64,10 +52,5 @@ final class FeatureServiceProvider extends ServiceProvider
         Route::middleware((array) config('affiliate-network.postbacks.middleware', ['api', 'throttle:60,1']))
             ->prefix((string) config('affiliate-network.postbacks.prefix', 'api/affiliate-network'))
             ->group($routes);
-    }
-
-    private function affiliatesLoaded(): bool
-    {
-        return isset(app()->getLoadedProviders()['AIArmada\Affiliates\AffiliatesServiceProvider']);
     }
 }

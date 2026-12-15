@@ -7,12 +7,12 @@ namespace AIArmada\AffiliateNetwork\Features\Ledger\Actions;
 use AIArmada\AffiliateNetwork\Contracts\Fulfillment;
 use AIArmada\AffiliateNetwork\Data\FulfillmentResult;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
-use AIArmada\AffiliateNetwork\Data\SettlementStatus;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLegOwnerQuery;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\CommerceSupport\Support\OwnerContext;
+use LogicException;
 use RuntimeException;
 
 final class FulfillConversionLeg
@@ -32,7 +32,7 @@ final class FulfillConversionLeg
             ->firstOrFail();
 
         return OwnerContext::withOwner($this->owners->forLeg($preview), function () use ($preview, $legId, $reference): NetworkConversionLeg {
-            if ($preview->adjustment_sequence !== null && $preview->parent_leg_id !== null && $this->propagation->available()) {
+            if ($preview->adjustment_sequence !== null && $preview->parent_leg_id !== null && $this->propagation->available($preview->payout_operator)) {
                 $this->fulfill($preview->parent_leg_id, $reference, deferIfIneligible: true);
 
                 return $preview->refresh();
@@ -76,12 +76,12 @@ final class FulfillConversionLeg
             }
 
             return $leg->refresh();
-        });
+        }, attempts: 3);
     }
 
     private function fulfillAdjustments(NetworkConversionLeg $root): void
     {
-        if (! $this->propagation->available() || $root->parent_leg_id !== null || $root->status !== LegStatus::Posted) {
+        if (! $this->propagation->available($root->payout_operator) || $root->parent_leg_id !== null || $root->status !== LegStatus::Posted) {
             return;
         }
 
@@ -107,24 +107,40 @@ final class FulfillConversionLeg
 
     private function settlementAllows(NetworkConversionLeg $leg): bool
     {
-        $site = $leg->site_id === null ? null : $this->sites->findByIdUnscoped((string) $leg->site_id);
+        $connection = $leg->getConnection();
 
-        if ($site === null || ! $site->requireSettledForPayout) {
+        if ((new MerchantStatement)->getConnection() !== $connection) {
+            throw new LogicException('Conversion settlement requires a shared database connection.');
+        }
+
+        $site = $leg->site_id === null ? null : $this->sites->lockSiteUnscoped($leg->site_id, spl_object_id($connection));
+
+        if ($site === null || ! $site->isVerified()) {
+            return false;
+        }
+
+        if (! $site->requireSettledForPayout) {
             return true;
         }
 
         $statement = $leg->statement_id === null
             ? null
-            : MerchantStatement::query()->withoutGlobalScopes()->whereKey($leg->statement_id)->first();
+            : MerchantStatement::query()->withoutGlobalScopes()->whereKey($leg->statement_id)->sharedLock()->first();
 
-        return $statement instanceof MerchantStatement && $statement->site_id === $leg->site_id && $statement->status === SettlementStatus::Paid;
+        return $statement instanceof MerchantStatement && $statement->site_id === $leg->site_id
+            && $statement->currency === $leg->commission_currency && $statement->hasConfirmedPayment();
     }
 
     private function persistOutcome(NetworkConversionLeg $leg, FulfillmentResult $result): void
     {
         $metadata = $leg->metadata ?? [];
+        unset($metadata['fulfilled'], $metadata['unfulfillable'], $metadata['reconciliation_required']);
 
         if ($result->receipt !== null) {
+            if ($result->receipt->adapter !== $leg->payout_operator->value || $result->receipt->legId !== (string) $leg->getKey()) {
+                throw new RuntimeException('Fulfillment receipt does not match the selected payout operator and leg.');
+            }
+
             $metadata['fulfilled'] = $result->receipt->toArray();
 
             if (! $leg->forceFill([

@@ -6,6 +6,7 @@ namespace AIArmada\AffiliateNetwork\Features\Ledger\Queries;
 
 use AIArmada\AffiliateNetwork\Contracts\NetworkLedger;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
+use AIArmada\AffiliateNetwork\Data\PayoutOperator;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferLinkRecord;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
@@ -36,8 +37,11 @@ final class LedgerReconciliationQuery
         $this->proveCounters($link, $legs, $differences);
         $this->proveFeeLegs($legs, $differences);
 
+        $ledgerLegs = $legs->where('payout_operator', PayoutOperator::AffiliateLedger);
         if ($this->ledger !== null) {
-            $this->proveMerchantPostings($linkId, $legs, $differences);
+            $this->proveMerchantPostings($linkId, $ledgerLegs, $differences);
+        } elseif ($ledgerLegs->isNotEmpty()) {
+            $differences[] = 'Selected Affiliate ledger payout operator is unavailable.';
         }
 
         $byStatus = $legs->countBy(fn (NetworkConversionLeg $leg): string => $leg->status->value);
@@ -252,7 +256,7 @@ final class LedgerReconciliationQuery
             $postings = $this->ledger->postingsForExternalReference((string) $leg->external_reference);
             $origins = array_unique(array_map(
                 static fn (array $row): string => (string) ($row['origin'] ?? '') . '|' . (string) ($row['source_ref'] ?? ''),
-                array_filter($postings, static fn (array $row): bool => $row['event_type'] === $leg->event_type),
+                array_filter($postings, static fn (array $row): bool => $row['event_type'] === $leg->event_type && ($row['origin'] !== 'marketplace' || $row['source_scope'] === null || $row['source_scope'] === $leg->site_id)),
             ));
 
             if (count($origins) > 1) {

@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Catalog\Api;
 use AIArmada\AffiliateNetwork\Data\OfferSource;
 use AIArmada\AffiliateNetwork\Data\OfferStatus;
 use AIArmada\AffiliateNetwork\Data\OfferVisibility;
+use AIArmada\AffiliateNetwork\Data\PayoutOperator;
 use Carbon\CarbonImmutable;
 
 final readonly class OfferRecord
@@ -52,6 +53,8 @@ final readonly class OfferRecord
         public ?int $perAffiliateConversionCap,
         public ?int $monthlyPayoutCapMinor,
         public ?int $totalPayoutCapMinor,
+        public PayoutOperator $payoutOperator,
+        public ?string $managedProgramId,
         public ?string $externalProgramId,
         public ?string $subjectType,
         public ?string $subjectKey,

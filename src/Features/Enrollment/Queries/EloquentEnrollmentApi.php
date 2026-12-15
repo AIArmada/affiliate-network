@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Enrollment\Queries;
 use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
 use AIArmada\AffiliateNetwork\Data\ApplicationStatus;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
+use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Actions\DeleteOfferEnrollments;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\ApplicationSignalReader;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\DealRateOverride;
@@ -35,6 +36,11 @@ final class EloquentEnrollmentApi implements ApplicationSignalReader, Enrollment
         return $this->query->isApprovedForOfferUnscoped($offerId, $affiliateId);
     }
 
+    public function allowsPromotionUnscoped(OfferRecord $offer, string $affiliateId, ?int $connectionIdentity = null): bool
+    {
+        return $this->query->allowsPromotionUnscoped($offer, $affiliateId, $connectionIdentity);
+    }
+
     public function hasAppliedForOffer(string $offerId, string $affiliateId): bool
     {
         return $this->query->hasAppliedForOffer($offerId, $affiliateId);
@@ -50,6 +56,11 @@ final class EloquentEnrollmentApi implements ApplicationSignalReader, Enrollment
         return $this->query->applicationStatusMap($affiliateId, $offerIds);
     }
 
+    public function creatorApplicationStatusMap(string $affiliateId, array $offerIds): array
+    {
+        return $this->query->creatorApplicationStatusMap($affiliateId, $offerIds);
+    }
+
     public function approvedOfferIds(string $affiliateId, int $limit = 500): array
     {
         return $this->query->approvedOfferIds($affiliateId, $limit);
@@ -58,6 +69,11 @@ final class EloquentEnrollmentApi implements ApplicationSignalReader, Enrollment
     public function activeDealFor(string $offerId, string $affiliateId, ?CarbonImmutable $at = null): ?DealRateOverride
     {
         return $this->query->activeDealFor($offerId, $affiliateId, $at);
+    }
+
+    public function lockedDealForAcceptance(string $offerId, string $affiliateId, CarbonImmutable $at, int $connectionIdentity): ?DealRateOverride
+    {
+        return $this->query->lockedDealForAcceptance($offerId, $affiliateId, $at, $connectionIdentity);
     }
 
     public function deleteForOffer(string $offerId): void

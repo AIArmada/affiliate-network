@@ -29,7 +29,10 @@ return new class extends Migration
             $table->timestampTz('issued_at')->nullable();
             $table->timestampTz('due_at')->nullable();
             $table->timestampTz('paid_at')->nullable();
-            $table->string('payment_reference')->nullable();
+            $table->bigInteger('received_minor')->default(0);
+            $table->bigInteger('credit_applied_minor')->default(0);
+            $table->bigInteger('credit_allocated_minor')->default(0);
+            $table->timestampTz('credit_settled_at')->nullable();
             $table->jsonb('metadata')->nullable();
             $table->timestampsTz();
 

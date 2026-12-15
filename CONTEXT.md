@@ -19,7 +19,7 @@ keywords:
 
 ## Snapshot
 - Composer: `aiarmada/affiliate-network`
-- Role: Standalone multi-merchant affiliate marketplace — sites, offers, enrollments, tracking links, an append-only conversion ledger, merchant settlement statements, and outbound creator postbacks. Integrates with `aiarmada/affiliates` only when that package is installed.
+- Role: Standalone multi-merchant affiliate marketplace — sites, offers, enrollments, tracking links, an append-only conversion ledger, merchant settlement statements, and outbound creator postbacks. Integrates with `aiarmada/affiliates` only when explicitly enabled through `integrations.affiliates.enabled`. Installing the package alone does not change behavior.
 - Architecture: Modular Laravel Dune. `src/Platform/` is the package-local core (owner scoping and URL/host guards) and never imports concrete features. `src/Features/{Sites,Catalog,Enrollment,Attribution,Ledger,Postbacks}/` each own their Actions, Models, `Api/`, `Queries/`, `EntryPoints/`, and `feature.json` manifest. Cross-feature calls go through `Features/<Name>/Api/*` only.
 - Package-wide seams: `src/Contracts/` (pure interfaces), `src/Data/` (immutable enums + `final readonly` DTOs), `src/Drivers/` (contract implementations), `src/Events/`, `src/Exceptions/`, `src/Notifications/`.
 - Tooling: root `vendor/bin/dune architecture`, root PHPStan and `tests/src/AffiliateNetwork/Arch/PackageArchTest.php`.
@@ -55,11 +55,11 @@ keywords:
 - Models: `Features/Sites/Models/AffiliateSite`, `Features/Catalog/Models/{AffiliateOffer,AffiliateOfferCategory,AffiliateOfferCreative}`, `Features/Enrollment/Models/{AffiliateOfferApplication,AffiliateOfferInvitation,AffiliateOfferDeal}`, `Features/Attribution/Models/{AffiliateOfferLink,AffiliateOfferCoupon}`, `Features/Ledger/Models/{NetworkConversionLeg,MerchantStatement}`, `Features/Postbacks/Models/{CreatorPostbackEndpoint,CreatorPostbackDelivery}`
 - Actions: `Features/Sites/Actions/*`, `Features/Catalog/Actions/*`, `Features/Enrollment/Actions/*`, `Features/Attribution/Actions/*`, `Features/Ledger/Actions/*`, `Features/Postbacks/Actions/*`
 - Feature APIs: `SitesApi`, `CatalogApi`, `EnrollmentApi`, `AttributionApi`, `LedgerApi`, `PostbacksApi`
-- Queries: `OfferDiscoveryQuery`, `OfferMetricsQuery`, `CreatorBalancesQuery`, `LedgerReconciliationQuery`, `MerchantReceivablesQuery`, `ResolveLegOwnerQuery`, `ApplicationStatusQuery`
+- Queries: `OfferDiscoveryQuery`, `OfferMetricsQuery`, `CreatorCommercialSummaryQuery`, `LedgerReconciliationQuery`, `MerchantReceivablesQuery`, `ResolveLegOwnerQuery`, `ApplicationStatusQuery`
 - Public seams: `Contracts/{AffiliateIdentityResolver, NetworkLedger, Fulfillment, CatalogReader, DnsResolver, SiteContentClient, SiteVerificationStrategy, CreatorPostbackTransport, NotificationDispatcher}`
 - Drivers: `Drivers/Affiliates/*`, `Drivers/UserKeyIdentityDriver`, `Drivers/HttpCreatorPostbackDriver`, `Drivers/HttpSiteContentDriver`, `Drivers/NativeDnsDriver`, `Drivers/RemoteCatalogHttpDriver`
 - Extensions: `SiteVerificationStrategy::class` → `DnsVerificationStrategy`, `FileVerificationStrategy`, `MetaTagVerificationStrategy`
-- Config `affiliate-network.php`: `database.{table_prefix,tables}`, `owner`, `currency`, `fees`, `locking`, `statements`, `notifications`, `applications`, `links`, `cookies`, `checkout`, `sync`, `postbacks`, `creator_postbacks`, `http`
+- Config `affiliate-network.php`: `database.{table_prefix,tables}`, `owner`, `currency`, `fees`, `locking`, `statements`, `notifications`, `applications`, `links`, `cookies`, `integrations.affiliates.enabled`, `checkout`, `sync`, `postbacks`, `creator_postbacks`, `http`
 
 ## Docs map
 - Start: `01-overview` → `03-configuration` → `04-usage` → `99-troubleshooting`

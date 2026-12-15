@@ -54,9 +54,9 @@ new OfferPerformanceMetrics(
     currency: string,
 );
 
-new CreatorBalanceSummary(
-    currency: string, pendingMinor: int, payableMinor: int, paidMinor: int,
-    reversedMinor: int, netPayableMinor: int,
+new CreatorCommercialSummary(
+    currency: string, pendingMinor: int, unfulfilledMinor: int, recordedFulfillmentMinor: int,
+    reversedMinor: int, postFulfillmentReversalMinor: int,
 );
 
 new RestrictionContext(
@@ -91,8 +91,8 @@ new NetworkLegSnapshot(
 );
 ```
 
-Other DTOs: `NetworkConversionDraft`, `NetworkPostedConversion`,
-`AttributionDecision`, `CreatorPostbackResponse`, `FulfillmentReceipt`,
+Other DTOs: `NetworkConversionDraft` (merchant site ID plus separate tracking reference), `NetworkPostedConversion`,
+`CreatorPostbackResponse`, `FulfillmentReceipt`,
 `FulfillmentResult`, `NotificationPayload`, `SiteCatalogEndpoint`,
 `SiteVerificationTarget`.
 
@@ -185,17 +185,17 @@ app(AssignOfferCoupon::class)->execute(string $offerId, string $affiliateId, str
 app(RevokeOfferCoupon::class)->execute(string $couponId): void
 
 // Ledger
-app(RecordNetworkConversion::class)->execute(string $offerId, string $affiliateId, int $revenueMinor, ?string $currency, string $externalReference, string $eventType = 'purchase', LegStatus $status = LegStatus::Posted, ?string $linkId = null, ?string $couponCode = null, ?string $linkCode = null, ?string $subId = null, ?string $subId2 = null, ?string $subId3 = null, array $metadata = []): NetworkConversionLeg
-app(PostConversionLeg::class)->execute(string $offerId, string $affiliateId, int $revenueMinor, ?string $currency, string $externalReference, string $eventType = 'purchase', LegStatus $status = LegStatus::Posted, ?string $linkId = null, ?string $couponId = null, ?string $couponCode = null, ?string $siteId = null, ?string $linkCode = null, ?string $subId = null, ?string $subId2 = null, ?string $subId3 = null, array $metadata = [], ?CarbonImmutable $occurredAt = null): NetworkConversionLeg
+app(RecordNetworkConversion::class)->execute(string $offerId, string $affiliateId, int $revenueMinor, ?string $currency, string $externalReference, string $eventType = 'purchase', LegStatus $status = LegStatus::Posted, ?string $linkId = null, ?string $couponCode = null, ?string $linkCode = null, ?string $subId = null, ?string $subId2 = null, ?string $subId3 = null, array $metadata = [], ?string $country = null, ?string $channel = null, ?string $device = null, ?CarbonImmutable $occurredAt = null, ?ExternalCommissionOutcome $externalCommission = null): NetworkConversionLeg
+app(PostConversionLeg::class)->execute(string $offerId, string $affiliateId, int $revenueMinor, ?string $currency, string $externalReference, string $eventType = 'purchase', LegStatus $status = LegStatus::Posted, ?string $linkId = null, ?string $couponCode = null, ?string $siteId = null, ?string $linkCode = null, ?string $subId = null, ?string $subId2 = null, ?string $subId3 = null, array $metadata = [], ?CarbonImmutable $occurredAt = null, ?string $country = null, ?string $channel = null, ?string $device = null, ?ExternalCommissionOutcome $externalCommission = null): NetworkConversionLeg
 app(ConfirmConversionLeg::class)->execute(NetworkConversionLeg $leg, array $decisionMetadata = []): NetworkConversionLeg
 app(SupersedeConversionLeg::class)->execute(NetworkConversionLeg $leg, string $reason, array $decisionMetadata = []): NetworkConversionLeg
 app(LockMaturedLegs::class)->execute(?CarbonImmutable $asOf = null): list<string>
 app(ReverseConversionLeg::class)->execute(string $legId, string $reason): NetworkConversionLeg
-app(AdjustConversionLeg::class)->execute(string $legId, string $adjustmentReference, int $deltaRevenueMinor, string $reason): NetworkConversionLeg
+app(AdjustConversionLeg::class)->execute(string $legId, string $adjustmentReference, ?int $deltaRevenueMinor, string $reason, ?int $newRevenueMinor = null, ?int $newCommissionMinor = null, ?string $commissionEvidenceReference = null): NetworkConversionLeg
 app(FulfillConversionLeg::class)->execute(string $legId, ?string $reference = null): NetworkConversionLeg
 app(GenerateMerchantStatement::class)->execute(string $siteId, string $currency, CarbonImmutable $periodStart, CarbonImmutable $periodEnd): MerchantStatement
 app(IssueMerchantStatement::class)->execute(string $statementId): MerchantStatement
-app(MarkMerchantStatementPaid::class)->execute(string $statementId, ?string $paymentReference = null): MerchantStatement
+app(RecordMerchantPayment::class)->execute(string $statementId, string $paymentReference): MerchantStatement
 app(VoidMerchantStatement::class)->execute(string $statementId): MerchantStatement
 app(ReconcileOfferLedger::class)->execute(string $offerId, bool $repairCounters = false): array
 

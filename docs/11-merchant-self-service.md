@@ -94,8 +94,7 @@ $result = app(SyncSiteOffers::class)->syncAll($siteRecord);
 
 An empty `catalog_url` means an owned, shared-DB site that reads the engine
 catalog directly. Sync status lands on `sync_status` (`never`, `ok`, `partial`,
-`failed`) and `last_synced_at`. Rate edits flip an offer to `manual`; later
-syncs hold those rates back (`locked`).
+`failed`) and `last_synced_at`. Managed catalog synchronization retains canonical Affiliates commission authority; external programs retain their own authorized outcome terms.
 
 ## Settlement and locking configuration
 
@@ -112,8 +111,8 @@ $site = app(\AIArmada\AffiliateNetwork\Features\Sites\Actions\UpdateSite::class)
 ```
 
 - `default_locking_days` — the fallback lock window; `offer.locking_days` overrides it, then `locking.default_days`.
-- `require_settled_for_payout` — the pay-when-paid gate. When true, `MarkMerchantStatementPaid` fulfils attached legs and automatic conversion fulfillment is skipped.
-- `prepaid_balance_minor` — debited by posted conversions and adjustments; a nil balance means unlimited. `CheckOfferCaps` blocks when the balance cannot cover the proposed payout.
+- `require_settled_for_payout` — the pay-when-paid gate. When true, `RecordMerchantPayment` fulfils attached legs only after verified receipts fully settle the statement and automatic conversion fulfillment is skipped.
+- `prepaid_balance_minor` — reserved against gross commission obligations and signed adjustments in the configured funding currency; a null balance means no prepaid cap. `CheckOfferCaps` blocks insufficient funding.
 - `monthly_spend_cap_minor` — blocks new commissions once the site's month-to-date spend is reached.
 - `budget_currency` — fallback pricing currency when an offer has none.
 
@@ -130,28 +129,26 @@ $balance = app(AdjustMerchantPrepaidBalance::class)->execute($siteId, 100_000);
 ```php
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\GenerateMerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\IssueMerchantStatement;
-use AIArmada\AffiliateNetwork\Features\Ledger\Actions\MarkMerchantStatementPaid;
-use AIArmada\AffiliateNetwork\Features\Ledger\Actions\VoidMerchantStatement;
+use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordMerchantPayment;
 
 $statement = app(GenerateMerchantStatement::class)->execute(
     $siteId, 'USD', $periodStart, $periodEnd,
 ); // draft
 
 $statement = app(IssueMerchantStatement::class)->execute((string) $statement->getKey());
-$statement = app(MarkMerchantStatementPaid::class)->execute((string) $statement->getKey(), 'BANK-REF');
-$statement = app(VoidMerchantStatement::class)->execute((string) $statement->getKey());
+$statement = app(RecordMerchantPayment::class)->execute((string) $statement->getKey(), 'BANK-REF');
+// Void only an eligible unpaid, unallocated statement, not this paid statement.
 ```
 
 | Status | Meaning | Allowed next |
 |---|---|---|
-| `draft` | Aggregated legs, not sent | issue, void, mark paid |
-| `issued` | Sent, `due_at` stamped | void, mark paid |
-| `paid` | Settled, `payment_reference` stored | terminal |
+| `draft` | Aggregated legs, not sent | issue, void |
+| `issued` | Sent, `due_at` stamped; verified partial receipts allowed | record verified payment; void only without receipts |
+| `paid` | Fully cash-settled by immutable verified receipts | terminal |
+| `credit_settled` | Settled through authorized credit allocation, not a cash-payment claim | terminal |
 | `void` | Cancelled, legs detached | terminal |
 
-Only posted, unstated, non-companion legs attach to a statement. Issuing stamps
-`issued_at` and `due_at` (`statements.due_days`). Voiding detaches attached legs
-so a later statement can claim them.
+Eligible posted, unbilled commercial obligations, including signed companions, attach to a statement. Scheduled generation recovers eligible prior-period unbilled obligations; explicitly requested periods keep their date bounds. Issuing stamps `issued_at` and `due_at` (`statements.due_days`). Void requires an eligible statement without verified receipt or credit allocations. Independent `MerchantCreditAuthorization` is required for credit allocation; noncash settlement does not satisfy the cash-gated creator fulfillment requirement.
 
 ## Enforcement
 

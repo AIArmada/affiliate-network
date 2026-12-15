@@ -21,5 +21,6 @@ final readonly class OfferCouponRecord
         public ?CarbonImmutable $startsAt,
         public ?CarbonImmutable $endsAt,
         public ?array $metadata,
+        public ?string $canonicalPromotionCodeId = null,
     ) {}
 }

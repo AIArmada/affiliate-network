@@ -240,7 +240,7 @@ it('auto-approves when the offer does not require approval', function (): void {
 
 ```php
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordNetworkConversion;
-use AIArmada\AffiliateNetwork\Features\Ledger\Queries\CreatorBalancesQuery;
+use AIArmada\AffiliateNetwork\Features\Ledger\Queries\CreatorCommercialSummaryQuery;
 
 it('posts a leg and derives creator balances', function (): void {
     $link = AffiliateOfferLink::factory()->create();
@@ -254,10 +254,10 @@ it('posts a leg and derives creator balances', function (): void {
         linkId: (string) $link->getKey(),
     );
 
-    $balances = app(CreatorBalancesQuery::class)->for((string) $link->affiliate_id);
+    $balances = app(CreatorCommercialSummaryQuery::class)->for((string) $link->affiliate_id);
 
     expect($balances)->toHaveKey('USD')
-        ->and($balances['USD']->payableMinor)->toBeGreaterThan(0);
+        ->and($balances['USD']->unfulfilledMinor)->toBeGreaterThan(0);
 });
 ```
 

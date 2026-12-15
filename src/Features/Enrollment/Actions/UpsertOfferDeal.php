@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Enrollment\Actions;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferDeal;
 use AIArmada\CommerceSupport\Support\OwnerScopeOverride;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 use RuntimeException;
 
@@ -45,9 +46,14 @@ final class UpsertOfferDeal
         }
 
         return $connection->transaction(function () use ($offerId, $affiliateId, $validated, $model, $offer): AffiliateOfferDeal {
-            OwnerScopeOverride::withoutIncludeGlobal(static function () use ($offer, $offerId): void {
-                $offer->newQuery()->whereKey($offerId)->lockForUpdate()->firstOrFail();
-            });
+            $lockedOffer = OwnerScopeOverride::withoutIncludeGlobal(
+                static fn () => $offer->newQuery()->whereKey($offerId)->lockForUpdate()->firstOrFail()
+            );
+
+            if ($lockedOffer->getAttribute('managed_program_id') !== null
+                && array_intersect(array_keys(array_filter($validated, static fn (mixed $value): bool => $value !== null)), ['rate_base_bp', 'rate_fixed_minor', 'volume_tiers', 'currency']) !== []) {
+                throw ValidationException::withMessages(['rate_base_bp' => 'Managed commission terms must be configured in the affiliate program.']);
+            }
 
             $deal = $model->newQuery()
                 ->where('offer_id', $offerId)

@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Catalog\Actions;
 
+use AIArmada\AffiliateNetwork\Contracts\ManagedProgramCommission;
 use AIArmada\AffiliateNetwork\Data\OfferSource;
 use AIArmada\AffiliateNetwork\Data\OfferStatus;
 use AIArmada\AffiliateNetwork\Data\OfferVisibility;
+use AIArmada\AffiliateNetwork\Data\PayoutOperator;
 use AIArmada\AffiliateNetwork\Events\OfferCreated;
+use AIArmada\AffiliateNetwork\Exceptions\AffiliatesNotInstalled;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCategory;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SiteRecord;
@@ -70,6 +73,8 @@ final class CreateOffer
             'ends_at' => ['nullable', 'date'],
             'published_at' => ['nullable', 'date'],
             'archived_at' => ['nullable', 'date'],
+            'payout_operator' => ['sometimes', 'required', Rule::enum(PayoutOperator::class)],
+            'managed_program_id' => ['nullable', 'uuid', 'prohibits:external_program_id'],
             'external_program_id' => ['nullable', 'string', 'max:255'],
             'subject_type' => ['nullable', 'string', 'max:255'],
             'subject_key' => ['nullable', 'string', 'max:255'],
@@ -89,6 +94,14 @@ final class CreateOffer
         }
 
         $validated['site_id'] = $site->id;
+
+        if (is_string($validated['managed_program_id'] ?? null)) {
+            if (! app()->bound(ManagedProgramCommission::class)) {
+                throw AffiliatesNotInstalled::forFeature('managed program offer');
+            }
+
+            app(ManagedProgramCommission::class)->assertProgram($validated['managed_program_id'], $site->ownerType, $site->ownerId, spl_object_id((new AffiliateOffer)->getConnection()));
+        }
 
         $status = $this->resolveStatus($validated['status'] ?? null);
 

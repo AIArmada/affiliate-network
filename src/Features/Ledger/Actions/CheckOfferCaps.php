@@ -25,6 +25,7 @@ final class CheckOfferCaps
         int $proposedPayoutMinor = 0,
         ?CarbonImmutable $at = null,
         int $proposedCommissionMinor = 0,
+        bool $adjustment = false,
     ): ?string {
         $offer = $this->catalog->findOfferUnscoped($offerId);
 
@@ -34,33 +35,33 @@ final class CheckOfferCaps
 
         $at ??= CarbonImmutable::now();
 
-        if ($offer->dailyConversionCap !== null
+        if (! $adjustment && $offer->dailyConversionCap !== null
             && $this->counted($offerId, $at->startOfDay()) >= $offer->dailyConversionCap) {
             return 'daily_conversion_cap';
         }
 
-        if ($offer->monthlyConversionCap !== null
+        if (! $adjustment && $offer->monthlyConversionCap !== null
             && $this->counted($offerId, $at->startOfMonth()) >= $offer->monthlyConversionCap) {
             return 'monthly_conversion_cap';
         }
 
-        if ($offer->totalConversionCap !== null
+        if (! $adjustment && $offer->totalConversionCap !== null
             && $this->counted($offerId, null) >= $offer->totalConversionCap) {
             return 'total_conversion_cap';
         }
 
-        if ($affiliateId !== null
+        if (! $adjustment && $affiliateId !== null
             && $offer->perAffiliateConversionCap !== null
             && $this->counted($offerId, null, $affiliateId) >= $offer->perAffiliateConversionCap) {
             return 'per_affiliate_conversion_cap';
         }
 
-        if ($offer->monthlyPayoutCapMinor !== null
+        if ((! $adjustment || $proposedPayoutMinor > 0) && $offer->monthlyPayoutCapMinor !== null
             && $this->exceedsCap($this->payoutTotal($offerId, $at->startOfMonth()), $proposedPayoutMinor, $offer->monthlyPayoutCapMinor)) {
             return 'monthly_payout_cap_minor';
         }
 
-        if ($offer->totalPayoutCapMinor !== null
+        if ((! $adjustment || $proposedPayoutMinor > 0) && $offer->totalPayoutCapMinor !== null
             && $this->exceedsCap($this->payoutTotal($offerId, null), $proposedPayoutMinor, $offer->totalPayoutCapMinor)) {
             return 'total_payout_cap_minor';
         }
@@ -68,14 +69,13 @@ final class CheckOfferCaps
         $site = $this->sites->findByIdUnscoped($offer->siteId);
 
         if ($site !== null) {
-            if ($site->monthlySpendCapMinor !== null
+            if ((! $adjustment || $proposedCommissionMinor > 0) && $site->monthlySpendCapMinor !== null
                 && $this->exceedsCap($this->siteSpend($offer->siteId, $at->startOfMonth()), $proposedCommissionMinor, $site->monthlySpendCapMinor)) {
                 return 'site_monthly_spend_cap_minor';
             }
 
             if ($site->prepaidBalanceMinor !== null
-                && $proposedPayoutMinor > 0
-                && $site->prepaidBalanceMinor < $proposedPayoutMinor) {
+                && $site->prepaidBalanceMinor < max($proposedPayoutMinor, $proposedCommissionMinor)) {
                 return 'site_prepaid_balance';
             }
         }
@@ -89,8 +89,9 @@ final class CheckOfferCaps
         int $proposedPayoutMinor = 0,
         ?CarbonImmutable $at = null,
         int $proposedCommissionMinor = 0,
+        bool $adjustment = false,
     ): void {
-        $reason = $this->checkReason($offerId, $affiliateId, $proposedPayoutMinor, $at, $proposedCommissionMinor);
+        $reason = $this->checkReason($offerId, $affiliateId, $proposedPayoutMinor, $at, $proposedCommissionMinor, $adjustment);
 
         if ($reason !== null) {
             throw CapExceededException::forOffer($offerId, $reason);
@@ -115,18 +116,27 @@ final class CheckOfferCaps
 
     private function payoutTotal(string $offerId, ?CarbonImmutable $since): int
     {
-        return (int) $this->countedQuery($offerId, $since)->sum('payout_minor');
+        return (int) $this->monetaryQuery($since)->where('offer_id', $offerId)->sum('payout_minor');
     }
 
     private function siteSpend(string $siteId, CarbonImmutable $since): int
     {
-        return (int) NetworkConversionLeg::query()
+        return (int) $this->monetaryQuery($since)->where('site_id', $siteId)->sum('commission_minor');
+    }
+
+    /** @return Builder<NetworkConversionLeg> */
+    private function monetaryQuery(?CarbonImmutable $since): Builder
+    {
+        $query = NetworkConversionLeg::query()
             ->withoutGlobalScopes()
-            ->where('site_id', $siteId)
             ->whereIn('status', [LegStatus::Pending, LegStatus::Posted, LegStatus::Reversed])
-            ->whereNull('parent_leg_id')
-            ->where('occurred_at', '>=', $since)
-            ->sum('commission_minor');
+            ->where(fn (Builder $legs): Builder => $legs->whereNull('parent_leg_id')->orWhereNotNull('adjustment_sequence'));
+
+        if ($since !== null) {
+            $query->where('occurred_at', '>=', $since);
+        }
+
+        return $query;
     }
 
     /**

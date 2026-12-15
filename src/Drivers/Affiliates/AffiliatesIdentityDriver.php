@@ -6,21 +6,16 @@ namespace AIArmada\AffiliateNetwork\Drivers\Affiliates;
 
 use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
 use AIArmada\AffiliateNetwork\Data\NetworkAffiliate;
-use AIArmada\AffiliateNetwork\Drivers\UserKeyIdentityDriver;
 use AIArmada\Affiliates\Contracts\MerchantIdentity;
 use AIArmada\Affiliates\Data\MerchantAffiliate;
 use AIArmada\Affiliates\Features\Identity\Api\AffiliateAccessGuard;
 use AIArmada\CommerceSupport\Data\OwnerTableReference;
-use AIArmada\CommerceSupport\Support\OwnerScopeConfigFactory;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\Relation;
-use Illuminate\Support\Str;
 
 final class AffiliatesIdentityDriver implements AffiliateIdentityResolver
 {
     public function __construct(
         private readonly MerchantIdentity $merchants,
-        private readonly UserKeyIdentityDriver $users,
     ) {}
 
     public function ownerTable(): OwnerTableReference
@@ -32,19 +27,11 @@ final class AffiliatesIdentityDriver implements AffiliateIdentityResolver
     {
         $merchant = $this->merchants->find($affiliateId);
 
-        if ($merchant !== null) {
-            return $this->toNetworkAffiliate($merchant);
-        }
-
-        return $this->users->find($affiliateId);
+        return $merchant === null ? null : $this->toNetworkAffiliate($merchant);
     }
 
     public function findAccessible(string $affiliateId): ?NetworkAffiliate
     {
-        if (! OwnerScopeConfigFactory::fromConfig('affiliates.owner')->enabled) {
-            return $this->find($affiliateId);
-        }
-
         $merchant = $this->merchants->findAccessible($affiliateId);
 
         return $merchant === null ? null : $this->toNetworkAffiliate($merchant);
@@ -52,32 +39,12 @@ final class AffiliatesIdentityDriver implements AffiliateIdentityResolver
 
     public function accessibleCodes(array $affiliateIds): array
     {
-        $codes = $this->merchants->accessibleCodes($affiliateIds);
-
-        if (OwnerScopeConfigFactory::fromConfig('affiliates.owner')->enabled) {
-            return $codes;
-        }
-
-        return $codes + $this->users->accessibleCodes(array_values(array_diff($affiliateIds, array_keys($codes))));
+        return $this->merchants->accessibleCodes($affiliateIds);
     }
 
     public function lockForWrite(string $affiliateId, int $connectionIdentity): void
     {
-        if ($this->merchants->find($affiliateId) !== null) {
-            app(AffiliateAccessGuard::class)->lockForWrite($affiliateId, $connectionIdentity);
-
-            return;
-        }
-
-        if ($this->users->find($affiliateId) !== null) {
-            $this->users->lockForWrite($affiliateId, $connectionIdentity);
-
-            return;
-        }
-
-        if (Str::isUuid($affiliateId)) {
-            throw new ModelNotFoundException('Affiliate identity not found.');
-        }
+        app(AffiliateAccessGuard::class)->lockForWrite($affiliateId, $connectionIdentity);
     }
 
     public function requiresMerchantProfile(): bool
@@ -90,12 +57,6 @@ final class AffiliatesIdentityDriver implements AffiliateIdentityResolver
         return $this->merchants->find($affiliateId) !== null;
     }
 
-    public function findIdForVerifiedEmail(string $email): ?string
-    {
-        return $this->merchants->findIdForEmail($email)
-            ?? $this->users->findIdForVerifiedEmail($email);
-    }
-
     private function toNetworkAffiliate(MerchantAffiliate $merchant): NetworkAffiliate
     {
         $userModel = config('auth.providers.users.model');
@@ -106,8 +67,6 @@ final class AffiliatesIdentityDriver implements AffiliateIdentityResolver
             && is_string($userModel)
             && $this->ownerResolvesToUserModel($merchant->ownerType, $userModel)) {
             $userId = (string) $merchant->ownerId;
-        } elseif (is_string($merchant->email) && $merchant->email !== '') {
-            $userId = $this->users->findIdForVerifiedEmail($merchant->email);
         }
 
         return new NetworkAffiliate(

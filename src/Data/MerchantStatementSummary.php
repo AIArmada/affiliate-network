@@ -22,5 +22,9 @@ final readonly class MerchantStatementSummary
         public ?CarbonImmutable $issuedAt = null,
         public ?CarbonImmutable $dueAt = null,
         public ?CarbonImmutable $paidAt = null,
+        public int $receivedMinor = 0,
+        public int $creditAppliedMinor = 0,
+        public int $creditAllocatedMinor = 0,
+        public ?CarbonImmutable $creditSettledAt = null,
     ) {}
 }

@@ -15,6 +15,7 @@ return new class extends Migration
         Schema::create($tableName, function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('link_id')->nullable();
+            $table->uuid('canonical_tracking_link_id')->nullable()->unique();
             $table->foreignUuid('offer_id');
             $table->string('affiliate_id');
             $table->foreignUuid('site_id')->nullable();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Http\Controllers;
 
+use AIArmada\AffiliateNetwork\Contracts\ProgramAttributionAuthority;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferCouponRecord;
@@ -24,6 +25,7 @@ final class VoidNetworkConversionController extends Controller
         SitesApi $sites,
         AttributionApi $attribution,
         LedgerApi $ledger,
+        ProgramAttributionAuthority $authority,
         ReverseConversionLeg $reverseConversionLeg,
     ): JsonResponse {
         $siteIdentifier = $request->input('site');
@@ -60,7 +62,7 @@ final class VoidNetworkConversionController extends Controller
             : null;
 
         $link = $linkCode === null ? null : $attribution->findLinkBySlugUnscoped($linkCode);
-        $coupon = $couponCode === null ? null : $attribution->resolveCouponForSite($site->id, $couponCode);
+        $coupon = $couponCode === null ? null : $attribution->findCouponForSite($site->id, $couponCode);
 
         if ($link instanceof OfferLinkRecord && $link->siteId !== null && $link->siteId !== $site->id) {
             return response()->json(['message' => 'Link not found.'], 404);
@@ -93,7 +95,14 @@ final class VoidNetworkConversionController extends Controller
         $duplicate = ! in_array($leg->status, [LegStatus::Pending, LegStatus::Posted], true);
 
         try {
-            $reversal = $duplicate ? $leg : $reverseConversionLeg->execute($leg->id, $reason)->toSnapshot();
+            if ($leg->status === LegStatus::Superseded) {
+                $reversal = $leg;
+            } else {
+                $sourceCorrection = $leg->managedProgramId === null || $duplicate ? null : $authority->verifyManagedCorrection($site->id, $leg->externalReference, $leg->eventType, 'void', 'reverse');
+                $companion = $reverseConversionLeg->execute($leg->id, $reason, $sourceCorrection, remote: true, authorizedSiteId: $site->id);
+                $duplicate = ! $companion->wasRecentlyCreated;
+                $reversal = $companion->toSnapshot();
+            }
         } catch (InvalidArgumentException $exception) {
             return response()->json(['message' => $exception->getMessage()], 422);
         }

@@ -12,7 +12,10 @@ use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferCouponRecord;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferLinkRecord;
 use AIArmada\AffiliateNetwork\Features\Attribution\Models\AffiliateOfferLink;
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
+use AIArmada\Links\Models\Link;
+use AIArmada\Links\Models\LinkClick;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
 
 final class EloquentAttributionApi implements AttributionApi
 {
@@ -30,6 +33,35 @@ final class EloquentAttributionApi implements AttributionApi
         return $this->links->byIdUnscoped($linkId)?->toRecord();
     }
 
+    public function findManagedLinkByPublicIdUnscoped(string $publicLinkId): ?OfferLinkRecord
+    {
+        return AffiliateOfferLink::query()->withoutGlobalScopes()
+            ->where('link_id', $publicLinkId)->whereNotNull('canonical_tracking_link_id')
+            ->first()?->toRecord();
+    }
+
+    public function verifiedManagedLinkTouch(OfferLinkRecord $link, string $clickId): ?CarbonImmutable
+    {
+        if ($link->linkId === null || $link->canonicalTrackingLinkId === null || ! Str::isUuid($clickId)) {
+            return null;
+        }
+
+        $public = Link::query()->withoutOwnerScope()->whereKey($link->linkId)
+            ->where('subject_id', $link->canonicalTrackingLinkId)->first();
+
+        if ($public === null || $public->subject_type === null) {
+            return null;
+        }
+
+        return LinkClick::query()->withoutOwnerScope()
+            ->whereKey($clickId)
+            ->where('link_id', $link->linkId)
+            ->where('subject_id', $link->canonicalTrackingLinkId)
+            ->where('subject_type', $public->subject_type)
+            ->where('is_bot', false)
+            ->first()?->occurred_at;
+    }
+
     public function resolveLinkBySlug(string $slug): ?OfferLinkRecord
     {
         return $this->links->bySlug($slug)?->toRecord();
@@ -38,6 +70,11 @@ final class EloquentAttributionApi implements AttributionApi
     public function findLinkBySlugUnscoped(string $slug, bool $requireActive = false): ?OfferLinkRecord
     {
         return $this->links->bySlugUnscoped($slug, $requireActive)?->toRecord();
+    }
+
+    public function findCouponForSite(string $siteId, string $code): ?OfferCouponRecord
+    {
+        return $this->coupons->findForSite($siteId, $code)?->toRecord();
     }
 
     public function resolveCouponForSite(string $siteId, string $code, ?CarbonImmutable $at = null): ?OfferCouponRecord

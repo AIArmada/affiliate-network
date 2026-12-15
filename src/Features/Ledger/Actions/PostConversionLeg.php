@@ -4,20 +4,36 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Ledger\Actions;
 
+use AIArmada\AffiliateNetwork\Contracts\ManagedProgramCommission;
+use AIArmada\AffiliateNetwork\Contracts\ManagedPromotionCodes;
+use AIArmada\AffiliateNetwork\Contracts\ManagedPromotionLinks;
+use AIArmada\AffiliateNetwork\Contracts\NetworkLedger;
+use AIArmada\AffiliateNetwork\Contracts\ProgramAttributionAuthority;
+use AIArmada\AffiliateNetwork\Data\CommercialEventIdentity;
+use AIArmada\AffiliateNetwork\Data\ExternalCommissionOutcome;
+use AIArmada\AffiliateNetwork\Data\ExternalServiceSubject;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
+use AIArmada\AffiliateNetwork\Data\PayoutOperator;
 use AIArmada\AffiliateNetwork\Data\RestrictionContext;
-use AIArmada\AffiliateNetwork\Exceptions\CapExceededException;
+use AIArmada\AffiliateNetwork\Data\VerifiedExternalServiceEvidence;
+use AIArmada\AffiliateNetwork\Data\VerifiedManagedEvent;
+use AIArmada\AffiliateNetwork\Data\VerifiedManagedRedemption;
+use AIArmada\AffiliateNetwork\Exceptions\AffiliatesNotInstalled;
+use AIArmada\AffiliateNetwork\Exceptions\CommercialEventConflict;
 use AIArmada\AffiliateNetwork\Exceptions\RestrictionViolatedException;
+use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
-use AIArmada\AffiliateNetwork\Features\Enrollment\Api\DealRateOverride;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\EnrollmentApi;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
+use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLocalOrderLeg;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\AffiliateNetwork\Platform\AffiliateProfileGuard;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Database\QueryException;
 use InvalidArgumentException;
+use RuntimeException;
 
 final class PostConversionLeg
 {
@@ -26,7 +42,9 @@ final class PostConversionLeg
         private readonly SitesApi $sites,
         private readonly EnrollmentApi $enrollments,
         private readonly AffiliateProfileGuard $affiliateProfileGuard,
-        private readonly CheckOfferCaps $caps,
+        private readonly ReserveConversionFunding $funding,
+        private readonly ResolveManagedCommission $managed,
+        private readonly AttributionApi $attribution,
     ) {}
 
     /**
@@ -41,7 +59,6 @@ final class PostConversionLeg
         string $eventType = 'purchase',
         LegStatus $status = LegStatus::Posted,
         ?string $linkId = null,
-        ?string $couponId = null,
         ?string $couponCode = null,
         ?string $siteId = null,
         ?string $linkCode = null,
@@ -53,70 +70,427 @@ final class PostConversionLeg
         ?string $country = null,
         ?string $channel = null,
         ?string $device = null,
+        ?ExternalCommissionOutcome $externalCommission = null,
+        ?VerifiedManagedRedemption $redemption = null,
+        ?string $verifiedClickId = null,
+        ?string $localOrderId = null,
+        ?VerifiedManagedEvent $sourceEvidence = null,
     ): NetworkConversionLeg {
-        $idempotencyKey = $this->idempotencyKey($linkId, $couponId, $offerId, $externalReference, $eventType);
+        return ($this->prepare(
+            $offerId,
+            $affiliateId,
+            $revenueMinor,
+            $currency,
+            $externalReference,
+            $eventType,
+            $status,
+            $linkId,
+            $couponCode,
+            $siteId,
+            $linkCode,
+            $subId,
+            $subId2,
+            $subId3,
+            $metadata,
+            $occurredAt,
+            $country,
+            $channel,
+            $device,
+            $externalCommission,
+            $redemption,
+            $verifiedClickId,
+            $localOrderId,
+            $sourceEvidence,
+        ))();
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     * @return Closure(): NetworkConversionLeg
+     */
+    public function prepare(
+        string $offerId,
+        string $affiliateId,
+        int $revenueMinor,
+        ?string $currency,
+        string $externalReference,
+        string $eventType = 'purchase',
+        LegStatus $status = LegStatus::Posted,
+        ?string $linkId = null,
+        ?string $couponCode = null,
+        ?string $siteId = null,
+        ?string $linkCode = null,
+        ?string $subId = null,
+        ?string $subId2 = null,
+        ?string $subId3 = null,
+        array $metadata = [],
+        ?CarbonImmutable $occurredAt = null,
+        ?string $country = null,
+        ?string $channel = null,
+        ?string $device = null,
+        ?ExternalCommissionOutcome $externalCommission = null,
+        ?VerifiedManagedRedemption $redemption = null,
+        ?string $verifiedClickId = null,
+        ?string $localOrderId = null,
+        ?VerifiedManagedEvent $sourceEvidence = null,
+    ): Closure {
+        $proof = null;
+
+        if (ExternalServiceSubject::applies($eventType) && $status !== LegStatus::Superseded) {
+            $offer = $this->catalog->findOfferUnscoped($offerId);
+            if ($offer !== null && $offer->managedProgramId === null) {
+                $siteId ??= $offer->siteId;
+
+                if ($offer->siteId !== $siteId) {
+                    throw new InvalidArgumentException('Conversion site does not match the offer site.');
+                }
+
+                $this->affiliateProfileGuard->assertCanWriteFor($affiliateId);
+                $externalCommission?->assertEvent($siteId, $externalReference, $eventType);
+
+                if ($this->findByIdempotencyKey(CommercialEventIdentity::key($siteId, $externalReference, $eventType)) === null) {
+                    $verification = app(VerifyExternalServiceOutcome::class);
+                    $proof = $verification->acquire($verification->postSubject($siteId, $offerId, $affiliateId, $externalReference, $eventType, $revenueMinor, $currency, $externalCommission, $linkId, $couponCode, $occurredAt?->startOfSecond()));
+                }
+            }
+        }
+
+        return fn (): NetworkConversionLeg => $this->post(
+            $proof,
+            $offerId,
+            $affiliateId,
+            $revenueMinor,
+            $currency,
+            $externalReference,
+            $eventType,
+            $status,
+            $linkId,
+            $couponCode,
+            $siteId,
+            $linkCode,
+            $subId,
+            $subId2,
+            $subId3,
+            $metadata,
+            $occurredAt,
+            $country,
+            $channel,
+            $device,
+            $externalCommission,
+            $redemption,
+            $verifiedClickId,
+            $localOrderId,
+            $sourceEvidence,
+        );
+    }
+
+    /** @param array<string, mixed> $metadata */
+    private function post(
+        ?VerifiedExternalServiceEvidence $proof,
+        string $offerId,
+        string $affiliateId,
+        int $revenueMinor,
+        ?string $currency,
+        string $externalReference,
+        string $eventType = 'purchase',
+        LegStatus $status = LegStatus::Posted,
+        ?string $linkId = null,
+        ?string $couponCode = null,
+        ?string $siteId = null,
+        ?string $linkCode = null,
+        ?string $subId = null,
+        ?string $subId2 = null,
+        ?string $subId3 = null,
+        array $metadata = [],
+        ?CarbonImmutable $occurredAt = null,
+        ?string $country = null,
+        ?string $channel = null,
+        ?string $device = null,
+        ?ExternalCommissionOutcome $externalCommission = null,
+        ?VerifiedManagedRedemption $redemption = null,
+        ?string $verifiedClickId = null,
+        ?string $localOrderId = null,
+        ?VerifiedManagedEvent $sourceEvidence = null,
+    ): NetworkConversionLeg {
+        if ($sourceEvidence?->localOrderId !== null) {
+            throw new CommercialEventConflict('A verified native order must use the local commission attribution pipeline.');
+        }
+
+        if ($localOrderId !== null && ($status !== LegStatus::Provisional || $verifiedClickId === null || $occurredAt === null)) {
+            throw new InvalidArgumentException('Local checkout requires a provisional conversion with verified click and payment occurrence.');
+        }
+
+        $reportedOccurrence = $occurredAt?->startOfSecond();
+        $siteId ??= $this->catalog->findOfferUnscoped($offerId)?->siteId;
+
+        if ($siteId === null) {
+            throw new InvalidArgumentException('A commercial conversion requires an existing merchant site.');
+        }
+
+        $externalCommission?->assertEvent($siteId, $externalReference, $eventType);
+
+        $idempotencyKey = CommercialEventIdentity::key($siteId, $externalReference, $eventType);
 
         $this->affiliateProfileGuard->assertCanWriteFor($affiliateId);
+
+        if ($sourceEvidence !== null) {
+            app(ProgramAttributionAuthority::class)->assertManagedEventClaim($sourceEvidence);
+        }
 
         $existing = $this->findByIdempotencyKey($idempotencyKey);
 
         if ($existing instanceof NetworkConversionLeg) {
-            $resolvedSiteId = $siteId ?? $this->catalog->findOfferUnscoped($offerId)?->siteId;
-            $this->assertReplayMatches($existing, $affiliateId, $offerId, $resolvedSiteId, $eventType, $revenueMinor, $currency);
+            $this->assertReplayMatches($existing, $affiliateId, $offerId, $siteId, $eventType, $revenueMinor, $currency, $linkId, $couponCode, $reportedOccurrence, $externalCommission, $redemption, $verifiedClickId, $localOrderId, $sourceEvidence);
 
             return $existing;
         }
 
-        $occurredAt ??= CarbonImmutable::now();
+        $occurredAt = $reportedOccurrence ?? CarbonImmutable::now();
         $connection = (new NetworkConversionLeg)->getConnection();
 
         try {
-            $leg = $connection->transaction(function () use ($affiliateId, $connection, $offerId, $idempotencyKey, $siteId, $revenueMinor, $currency, $externalReference, $eventType, $status, $linkId, $couponCode, $linkCode, $subId, $subId2, $subId3, $metadata, $occurredAt, $country, $channel, $device): NetworkConversionLeg {
+            $leg = $connection->transaction(function () use ($affiliateId, $connection, $offerId, $idempotencyKey, $siteId, $revenueMinor, $currency, $externalReference, $eventType, $status, $linkId, $couponCode, $linkCode, $subId, $subId2, $subId3, $metadata, $occurredAt, $reportedOccurrence, $country, $channel, $device, $externalCommission, $redemption, $verifiedClickId, $localOrderId, $sourceEvidence, $proof): NetworkConversionLeg {
+                $localOrder = $localOrderId === null ? null : app(ResolveLocalOrderLeg::class)->lockOrder($localOrderId, spl_object_id($connection));
                 $this->affiliateProfileGuard->lockForWrite($affiliateId, spl_object_id($connection));
                 $offer = $this->catalog->lockOfferUnscoped($offerId, spl_object_id($connection));
-                $resolvedSiteId = $siteId ?? $offer?->siteId;
 
-                if ($offer !== null && $offer->siteId !== $resolvedSiteId) {
+                if ($offer === null || $offer->siteId !== $siteId) {
                     throw new InvalidArgumentException('Conversion site does not match the offer site.');
                 }
 
-                $site = $resolvedSiteId === null ? null : $this->sites->lockSiteUnscoped($resolvedSiteId, spl_object_id($connection));
+                $site = $this->sites->lockSiteUnscoped($siteId, spl_object_id($connection));
+
+                if ($offer->payoutOperator === PayoutOperator::AffiliateLedger && ! app()->bound(NetworkLedger::class)) {
+                    throw AffiliatesNotInstalled::forFeature('selected payout operator');
+                }
 
                 $existing = $this->findByIdempotencyKey($idempotencyKey);
 
                 if ($existing instanceof NetworkConversionLeg) {
-                    $this->assertReplayMatches($existing, $affiliateId, $offerId, $resolvedSiteId, $eventType, $revenueMinor, $currency);
+                    $this->assertReplayMatches($existing, $affiliateId, $offerId, $siteId, $eventType, $revenueMinor, $currency, $linkId, $couponCode, $reportedOccurrence, $externalCommission, $redemption, $verifiedClickId, $localOrderId, $sourceEvidence);
 
                     return $existing;
                 }
 
-                if ($offer instanceof OfferRecord) {
-                    $this->assertRestrictions($offer, $revenueMinor, $currency, $country, $channel, $device);
+                if ($offer->managedProgramId !== null && $sourceEvidence === null && $localOrder === null) {
+                    throw new CommercialEventConflict('Managed conversion requires independently verified source evidence or an eligible native order.');
                 }
+
+                if ($localOrder !== null && ($offer->managedProgramId === null || $couponCode !== null || $redemption !== null)) {
+                    throw new CommercialEventConflict('Native order conversion requires a managed link promotion.');
+                }
+
+                if ($sourceEvidence !== null) {
+                    if ($offer->managedProgramId === null || $localOrderId !== null || $reportedOccurrence === null) {
+                        throw new InvalidArgumentException('Source event evidence requires a remote managed conversion.');
+                    }
+
+                    $sourceEvidence->assertMatches($siteId, $externalReference, $eventType, $revenueMinor, $currency, $reportedOccurrence, $verifiedClickId, $redemption?->evidenceReference);
+
+                    if (NetworkConversionLeg::query()->withoutGlobalScopes()->where('source_event_key', $sourceEvidence->key())->exists()) {
+                        throw new InvalidArgumentException('Source event evidence has already been consumed.');
+                    }
+                }
+
+                $grantId = null;
+
+                if ($offer->managedProgramId !== null && ($status !== LegStatus::Superseded || $sourceEvidence !== null || $redemption !== null)) {
+                    if ($site === null || ! $site->isVerified() || ! app()->bound(ManagedProgramCommission::class)) {
+                        throw new InvalidArgumentException('Managed conversion requires a verified merchant and commission authority.');
+                    }
+
+                    $grantId = app(ManagedProgramCommission::class)->assertEligible($offer->managedProgramId, $site->ownerType, $site->ownerId, $affiliateId, $currency, $occurredAt, spl_object_id($connection), $siteId, $offerId, $offer->payoutOperator->value);
+
+                    if ($grantId !== null && ($occurredAt->gt(CarbonImmutable::now()) || ! $this->enrollments->allowsPromotionUnscoped($offer, $affiliateId, spl_object_id($connection))
+                        || ($sourceEvidence === null && $localOrderId === null)
+                        || ($linkId !== null && $verifiedClickId === null)
+                        || ($linkId === null && $redemption === null))) {
+                        throw new InvalidArgumentException('Delegated conversion requires approved participation and verified event and promotion evidence.');
+                    }
+                }
+
+                $canonicalTrackingLinkId = null;
+                $verifiedTouch = null;
+
+                if ($offer->managedProgramId !== null && $linkId !== null) {
+                    $promotion = $this->attribution->findLinkByIdUnscoped($linkId);
+
+                    if ($promotion === null || $promotion->offerId !== $offerId || $promotion->affiliateId !== $affiliateId
+                        || $promotion->siteId !== $siteId || $promotion->canonicalTrackingLinkId === null) {
+                        throw new InvalidArgumentException('Managed conversion requires a matching canonical promotion link.');
+                    }
+
+                    $canonicalTrackingLinkId = $promotion->canonicalTrackingLinkId;
+
+                    if (($status !== LegStatus::Superseded || $sourceEvidence !== null || $grantId !== null) && (! app()->bound(ManagedPromotionLinks::class)
+                        || ! app(ManagedPromotionLinks::class)->lockForConversion($canonicalTrackingLinkId, $affiliateId, $offer->managedProgramId, $grantId, spl_object_id($connection)))) {
+                        throw new InvalidArgumentException('Managed conversion promotion does not match its issuing grant and program.');
+                    }
+
+                    if ($verifiedClickId !== null) {
+                        $verifiedTouch = $this->attribution->verifiedManagedLinkTouch($promotion, $verifiedClickId);
+
+                        $ttlMinutes = $offer->cookieDays !== null ? $offer->cookieDays * 1440 : (int) config('affiliate-network.cookies.ttl_minutes', 43200);
+
+                        if ($verifiedTouch === null || $verifiedTouch->startOfSecond()->gt($occurredAt)
+                            || ($ttlMinutes > 0 && $verifiedTouch->addMinutes($ttlMinutes)->lt($occurredAt))
+                            || ! $this->catalog->wasOfferActiveAt($offerId, $verifiedTouch)) {
+                            throw new InvalidArgumentException('Managed conversion click evidence is invalid.');
+                        }
+                    }
+                } elseif ($verifiedClickId !== null) {
+                    throw new InvalidArgumentException('Verified click evidence requires a managed promotion link.');
+                }
+
+                if ($localOrder !== null) {
+                    app(ResolveLocalOrderLeg::class)->assertPosting($localOrder, $siteId, $offerId, $affiliateId, $linkCode, $verifiedClickId, $verifiedTouch, $externalReference, $eventType, $revenueMinor, $currency, $occurredAt);
+                }
+
+                $canonicalPromotionCodeId = null;
+
+                if ($offer->managedProgramId !== null && $couponCode !== null) {
+                    $coupon = $redemption === null ? null : $this->attribution->resolveCouponForSite($siteId, $couponCode, $redemption->redeemedAt);
+
+                    if ($redemption === null || $coupon === null || $coupon->offerId !== $offerId || $coupon->affiliateId !== $affiliateId
+                        || $coupon->canonicalPromotionCodeId === null
+                        || ! $redemption->matches($coupon->canonicalPromotionCodeId, $siteId, $offer->managedProgramId, $affiliateId, $externalReference, $eventType, $revenueMinor, $currency, $occurredAt)) {
+                        throw new InvalidArgumentException('Managed coupon conversion requires verified canonical redemption evidence.');
+                    }
+
+                    $canonicalPromotionCodeId = $coupon->canonicalPromotionCodeId;
+
+                    if (NetworkConversionLeg::query()->withoutGlobalScopes()->where('redemption_evidence_key', $redemption->key())->exists()) {
+                        throw new InvalidArgumentException('Promotion redemption evidence has already been consumed.');
+                    }
+
+                    app(ManagedPromotionCodes::class)->claimRedemption($redemption, spl_object_id($connection), $grantId);
+                } elseif ($redemption !== null) {
+                    throw new InvalidArgumentException('Redemption evidence requires a managed coupon conversion.');
+                }
+
+                if ($sourceEvidence !== null) {
+                    $networkTouch = $verifiedTouch;
+
+                    if ($redemption !== null && ($networkTouch === null || $redemption->redeemedAt->gt($networkTouch))) {
+                        $networkTouch = $redemption->redeemedAt;
+                    }
+
+                    if ($networkTouch === null || ! app()->bound(ProgramAttributionAuthority::class)) {
+                        throw new InvalidArgumentException('Verified managed events require canonical attribution authority and promotion evidence.');
+                    }
+
+                    $decision = app(ProgramAttributionAuthority::class)->decide($sourceEvidence->engineTouchAt, $networkTouch, null, null, true);
+                    $expectedStatus = $decision['attribution_winner'] === 'engine' ? LegStatus::Superseded : LegStatus::Posted;
+
+                    if ($status !== $expectedStatus) {
+                        throw new InvalidArgumentException('Managed conversion status conflicts with the authoritative attribution decision.');
+                    }
+
+                    app(ProgramAttributionAuthority::class)->bindManagedDecision($sourceEvidence, $decision['attribution_winner'], spl_object_id($connection));
+
+                    $metadata = array_merge($metadata, $decision);
+                }
+
+                $this->assertRestrictions($offer, $revenueMinor, $currency, $country, $channel, $device);
 
                 $pricingCurrency = $this->pricingCurrency($offer, $site?->budgetCurrency);
                 $resolvedCurrency = mb_strtoupper((string) ($currency ?? $pricingCurrency ?? config('affiliate-network.currency.default', 'MYR')));
 
-                [$commission, $feeBp, $tierRateBp, $tierMinVolume] = $this->resolveCommission(
-                    $offer,
-                    $affiliateId,
-                    max(0, $revenueMinor),
-                    $resolvedCurrency,
-                    $pricingCurrency,
-                    $eventType,
-                    $occurredAt,
-                    $metadata,
-                );
+                unset($metadata['local_attribution_evidence'], $metadata['source_event_evidence'], $metadata['source_correction_evidence'], $metadata['managed_commission_schedule'], $metadata['external_commission_outcome'], $metadata['external_service_evidence'], $metadata['fulfilled'], $metadata['unfulfillable'], $metadata['reconciliation_required'], $metadata['adjustment_reference'], $metadata['adjustment_reason'], $metadata['reverses_id'], $metadata['superseded_reason']);
 
-                $fee = min($commission, (int) round($commission * $feeBp / 10000));
-                $payout = $commission - $fee;
+                if ($sourceEvidence !== null) {
+                    $metadata['source_event_evidence'] = $sourceEvidence->toArray();
+                }
+
+                if ($offer->managedProgramId !== null && $externalCommission !== null) {
+                    throw new InvalidArgumentException('Managed programs cannot accept externally supplied commission amounts.');
+                }
+
+                $externalService = null;
+                if ($offer->managedProgramId === null && ExternalServiceSubject::applies($eventType) && $status !== LegStatus::Superseded) {
+                    $verification = app(VerifyExternalServiceOutcome::class);
+                    $externalService = $verification->accept(
+                        $verification->postSubject($siteId, $offerId, $affiliateId, $externalReference, $eventType, $revenueMinor, $currency, $externalCommission, $linkId, $couponCode, $reportedOccurrence),
+                        $proof,
+                    );
+                    $metadata['external_service_evidence'] = $externalService->audit();
+                }
+
+                $tierRateBp = $tierMinVolume = null;
+
+                if ($status === LegStatus::Superseded) {
+                    $commission = $feeBp = $fee = $payout = 0;
+                    $tierRateBp = $tierMinVolume = null;
+                } elseif ($offer->managedProgramId !== null) {
+                    if ($site === null) {
+                        throw new InvalidArgumentException('Managed conversion requires a merchant site.');
+                    }
+
+                    $allocation = $this->managed->execute(
+                        $offer,
+                        $site,
+                        $affiliateId,
+                        max(0, $revenueMinor),
+                        $resolvedCurrency,
+                        $eventType,
+                        $occurredAt,
+                        in_array($status, [LegStatus::Pending, LegStatus::Posted], true),
+                        spl_object_id($connection),
+                    );
+                    if ($allocation['grantId'] !== $grantId) {
+                        throw new InvalidArgumentException('Conversion participation changed during acceptance.');
+                    }
+
+                    $commission = $allocation['commission'];
+                    $feeBp = $allocation['feeBp'];
+                    $fee = $allocation['fee'];
+                    $payout = $allocation['payout'];
+                    $metadata['managed_commission_schedule'] = $allocation['schedule'];
+                    $tierRateBp = $tierMinVolume = null;
+                } else {
+                    if ($externalCommission === null && $status !== LegStatus::Provisional) {
+                        throw new InvalidArgumentException('External programs require an authoritative commission outcome.');
+                    }
+
+                    if ($externalCommission !== null) {
+                        if ($pricingCurrency !== null && $externalCommission->currency !== mb_strtoupper($pricingCurrency)) {
+                            throw new InvalidArgumentException('External commission currency must match the agreed commercial currency.');
+                        }
+
+                        $resolvedCurrency = $externalCommission->currency;
+                        $metadata['external_commission_outcome'] = $externalCommission->toArray();
+                    }
+
+                    $commission = $externalCommission->commissionMinor ?? 0;
+                    $deal = $this->enrollments->lockedDealForAcceptance($offerId, $affiliateId, $occurredAt, spl_object_id($connection));
+                    $feeBp = max(0, min(10000, $deal->networkFeeBp ?? $offer->networkFeeBp ?? (int) config('affiliate-network.fees.default_bp', 0)));
+                    $fee = min($commission, (int) round($commission * $feeBp / 10000));
+                    $payout = $commission - $fee;
+                }
+
+                if ($commission > 0 && $site?->budgetCurrency !== null && mb_strtoupper($site->budgetCurrency) !== $resolvedCurrency) {
+                    throw new InvalidArgumentException('Commission currency does not match merchant funding currency.');
+                }
 
                 [$effectiveStatus, $locksAt, $lockedAt] = $this->lockingWindow($status, $offer, $site?->defaultLockingDays, $occurredAt);
 
                 $attributes = [
                     'link_id' => $linkId,
+                    'canonical_tracking_link_id' => $canonicalTrackingLinkId,
+                    'verified_click_id' => $verifiedClickId,
+                    'local_order_id' => $localOrderId,
+                    'source_event_key' => $sourceEvidence?->key(),
+                    'external_service_evidence_key' => $externalService?->key(),
+                    'verified_clicked_at' => $verifiedTouch,
+                    'canonical_promotion_code_id' => $canonicalPromotionCodeId,
+                    'redemption_evidence_key' => $redemption?->key(),
+                    'redemption_reference' => $redemption?->evidenceReference,
                     'offer_id' => $offerId,
-                    'site_id' => $resolvedSiteId,
+                    'managed_program_id' => $offer->managedProgramId,
+                    'participation_grant_id' => $grantId,
+                    'participation_accepted_at' => $grantId !== null && in_array($effectiveStatus, [LegStatus::Pending, LegStatus::Posted], true) ? CarbonImmutable::now() : null,
+                    'payout_operator' => $offer->payoutOperator,
+                    'site_id' => $siteId,
                     'affiliate_id' => $affiliateId,
                     'link_code' => $linkCode,
                     'idempotency_key' => $idempotencyKey,
@@ -142,19 +516,17 @@ final class PostConversionLeg
                     'occurred_at' => $occurredAt,
                 ];
 
-                if (in_array($effectiveStatus, [LegStatus::Pending, LegStatus::Posted], true) && $commission > 0) {
-                    $this->caps->check($offerId, $affiliateId, $payout, $occurredAt, $commission);
-
-                    if ($site !== null && $site->prepaidBalanceMinor !== null) {
-                        if ($site->prepaidBalanceMinor < $commission) {
-                            throw CapExceededException::forOffer($offerId, 'site_prepaid_balance');
-                        }
-
-                        $this->sites->adjustPrepaidBalance($site->id, -$commission);
-                    }
+                if (in_array($effectiveStatus, [LegStatus::Pending, LegStatus::Posted], true)) {
+                    $this->funding->execute($offerId, $affiliateId, $siteId, $commission, $payout, $resolvedCurrency, $occurredAt, spl_object_id($connection));
                 }
 
-                return NetworkConversionLeg::create($attributes);
+                $created = NetworkConversionLeg::create($attributes);
+
+                if (! $created->exists) {
+                    throw new RuntimeException('Conversion acceptance was cancelled.');
+                }
+
+                return $created;
             }, attempts: 1);
         } catch (QueryException $exception) {
             if (! self::isUniqueViolation($exception)) {
@@ -164,11 +536,22 @@ final class PostConversionLeg
             $existing = $this->findByIdempotencyKey($idempotencyKey);
 
             if (! $existing instanceof NetworkConversionLeg) {
+                if ($redemption !== null && NetworkConversionLeg::query()->withoutGlobalScopes()->where('redemption_evidence_key', $redemption->key())->exists()) {
+                    throw new InvalidArgumentException('Promotion redemption evidence has already been consumed.', previous: $exception);
+                }
+
+                if ($sourceEvidence !== null && NetworkConversionLeg::query()->withoutGlobalScopes()->where('source_event_key', $sourceEvidence->key())->exists()) {
+                    throw new InvalidArgumentException('Source event evidence has already been consumed.', previous: $exception);
+                }
+
+                if ($localOrderId !== null && NetworkConversionLeg::query()->withoutGlobalScopes()->where('local_order_id', $localOrderId)->exists()) {
+                    throw new CommercialEventConflict('Local order is already bound to a different commercial conversion.', previous: $exception);
+                }
+
                 throw $exception;
             }
 
-            $resolvedSiteId = $siteId ?? $this->catalog->findOfferUnscoped($offerId)?->siteId;
-            $this->assertReplayMatches($existing, $affiliateId, $offerId, $resolvedSiteId, $eventType, $revenueMinor, $currency);
+            $this->assertReplayMatches($existing, $affiliateId, $offerId, $siteId, $eventType, $revenueMinor, $currency, $linkId, $couponCode, $reportedOccurrence, $externalCommission, $redemption, $verifiedClickId, $localOrderId, $sourceEvidence);
 
             return $existing;
         }
@@ -176,15 +559,27 @@ final class PostConversionLeg
         return $leg;
     }
 
-    private function assertReplayMatches(NetworkConversionLeg $existing, string $affiliateId, string $offerId, ?string $resolvedSiteId, string $eventType, int $revenueMinor, ?string $currency): void
+    private function assertReplayMatches(NetworkConversionLeg $existing, string $affiliateId, string $offerId, ?string $siteId, string $eventType, int $revenueMinor, ?string $currency, ?string $linkId, ?string $couponCode, ?CarbonImmutable $reportedOccurrence, ?ExternalCommissionOutcome $externalCommission, ?VerifiedManagedRedemption $redemption, ?string $verifiedClickId, ?string $localOrderId, ?VerifiedManagedEvent $sourceEvidence): void
     {
         if ($existing->affiliate_id !== $affiliateId
             || $existing->offer_id !== $offerId
-            || $existing->site_id !== $resolvedSiteId
+            || $existing->site_id !== $siteId
             || $existing->event_type !== $eventType
+            || $existing->link_id !== $linkId
+            || $existing->verified_click_id !== $verifiedClickId
+            || $existing->local_order_id !== $localOrderId
+            || $existing->source_event_key !== $sourceEvidence?->key()
+            || ($sourceEvidence !== null && ! $sourceEvidence->matchesRecorded($existing->metadata['source_event_evidence'] ?? null))
+            || ($reportedOccurrence !== null && ! $existing->occurred_at->equalTo($reportedOccurrence))
+            || $existing->coupon_code !== $couponCode
+            || $existing->redemption_evidence_key !== $redemption?->key()
+            || $existing->redemption_reference !== $redemption?->evidenceReference
+            || ($redemption !== null && ($existing->canonical_promotion_code_id === null || $existing->managed_program_id === null || $siteId === null
+                || ! $redemption->matches($existing->canonical_promotion_code_id, $siteId, $existing->managed_program_id, $affiliateId, $existing->external_reference, $eventType, $revenueMinor, $currency, $existing->occurred_at)))
+            || ($existing->status !== LegStatus::Superseded && ! ExternalCommissionOutcome::matchesRecorded($existing->metadata['external_commission_outcome'] ?? null, $externalCommission))
             || $existing->revenue_minor !== max(0, $revenueMinor)
             || $existing->revenue_currency !== ($currency === null ? null : mb_strtoupper($currency))) {
-            throw new InvalidArgumentException('Conversion idempotency key is already bound to different terms.');
+            throw new CommercialEventConflict('Conversion idempotency key is already bound to different terms.');
         }
     }
 
@@ -194,15 +589,6 @@ final class PostConversionLeg
             ->withoutGlobalScopes()
             ->where('idempotency_key', $idempotencyKey)
             ->first();
-    }
-
-    private function idempotencyKey(?string $linkId, ?string $couponId, string $offerId, string $externalReference, string $eventType): string
-    {
-        $prefix = $linkId !== null && $linkId !== ''
-            ? 'leg:link:' . $linkId
-            : ($couponId !== null && $couponId !== '' ? 'leg:coupon:' . $couponId : 'leg:offer:' . $offerId);
-
-        return $prefix . ':' . $externalReference . ':' . $eventType;
     }
 
     private function assertRestrictions(
@@ -224,206 +610,6 @@ final class PostConversionLeg
         if ($reason !== null) {
             throw RestrictionViolatedException::forOffer($offer->id, $reason);
         }
-    }
-
-    /**
-     * @param  array<string, mixed>  $metadata
-     * @return array{int, int, int|null, int|null} commission, fee bp, tier rate, tier floor
-     */
-    private function resolveCommission(
-        ?OfferRecord $offer,
-        string $affiliateId,
-        int $revenueMinor,
-        string $currency,
-        ?string $pricingCurrency,
-        string $eventType,
-        CarbonImmutable $occurredAt,
-        array &$metadata,
-    ): array {
-        $defaultFeeBp = max(0, (int) config('affiliate-network.fees.default_bp', 0));
-
-        if ($offer === null) {
-            return [0, $defaultFeeBp, null, null];
-        }
-
-        if ($pricingCurrency !== null && mb_strtoupper($pricingCurrency) !== mb_strtoupper($currency)) {
-            return [0, max(0, (int) ($offer->networkFeeBp ?? $defaultFeeBp)), null, null];
-        }
-
-        $offerFeeBp = $offer->networkFeeBp !== null ? max(0, (int) $offer->networkFeeBp) : $defaultFeeBp;
-
-        $deal = $this->enrollments->activeDealFor($offer->id, $affiliateId, $occurredAt);
-
-        if ($deal instanceof DealRateOverride) {
-            $feeBp = $deal->networkFeeBp !== null ? max(0, (int) $deal->networkFeeBp) : $offerFeeBp;
-
-            if ($deal->rateFixedMinor !== null) {
-                return $this->applyPromotion(max(0, (int) $deal->rateFixedMinor), $revenueMinor, $offer, $occurredAt, $feeBp, null, null, $metadata);
-            }
-
-            $tier = $this->matchingTier($deal->volumeTiers, $offer->id, $affiliateId, $revenueMinor, $currency);
-
-            if ($tier !== null) {
-                return $this->applyPromotion(
-                    (int) round($revenueMinor * $tier['rate_bp'] / 10000),
-                    $revenueMinor,
-                    $offer,
-                    $occurredAt,
-                    $feeBp,
-                    $tier['rate_bp'],
-                    $tier['min_volume_minor'],
-                    $metadata,
-                );
-            }
-
-            if ($deal->rateBaseBp !== null) {
-                return $this->applyPromotion(
-                    (int) round($revenueMinor * (int) $deal->rateBaseBp / 10000),
-                    $revenueMinor,
-                    $offer,
-                    $occurredAt,
-                    $feeBp,
-                    null,
-                    null,
-                    $metadata,
-                );
-            }
-        }
-
-        $eventRate = is_array($offer->eventRates) ? ($offer->eventRates[$eventType] ?? null) : null;
-
-        if (is_array($eventRate)) {
-            $fixed = isset($eventRate['rate_fixed_minor']) && is_numeric($eventRate['rate_fixed_minor'])
-                ? (int) $eventRate['rate_fixed_minor']
-                : null;
-            $baseBp = isset($eventRate['rate_base_bp']) && is_numeric($eventRate['rate_base_bp'])
-                ? (int) $eventRate['rate_base_bp']
-                : null;
-
-            if ($fixed !== null) {
-                return [max(0, $fixed), $offerFeeBp, null, null];
-            }
-
-            if ($baseBp !== null) {
-                return [(int) round($revenueMinor * $baseBp / 10000), $offerFeeBp, null, null];
-            }
-        }
-
-        if ($offer->rateFixedMinor !== null) {
-            $commission = max(0, (int) $offer->rateFixedMinor);
-        } else {
-            $tier = $this->matchingTier($offer->volumeTiers, $offer->id, $affiliateId, $revenueMinor, $currency);
-
-            if ($tier !== null) {
-                return $this->applyPromotion(
-                    (int) round($revenueMinor * $tier['rate_bp'] / 10000),
-                    $revenueMinor,
-                    $offer,
-                    $occurredAt,
-                    $offerFeeBp,
-                    $tier['rate_bp'],
-                    $tier['min_volume_minor'],
-                    $metadata,
-                );
-            }
-
-            if ($offer->rateBaseBp === null) {
-                return [0, $offerFeeBp, null, null];
-            }
-
-            $commission = (int) round($revenueMinor * (int) $offer->rateBaseBp / 10000);
-        }
-
-        return $this->applyPromotion($commission, $revenueMinor, $offer, $occurredAt, $offerFeeBp, null, null, $metadata);
-    }
-
-    /**
-     * @param  array<string, mixed>  $metadata
-     * @return array{int, int, int|null, int|null}
-     */
-    private function applyPromotion(
-        int $commission,
-        int $revenueMinor,
-        OfferRecord $offer,
-        CarbonImmutable $occurredAt,
-        int $feeBp,
-        ?int $tierRateBp,
-        ?int $tierMinVolume,
-        array &$metadata,
-    ): array {
-        $promotion = $this->catalog->evaluateActivePromotion($offer, $occurredAt);
-
-        if ($promotion === null) {
-            return [$commission, $feeBp, $tierRateBp, $tierMinVolume];
-        }
-
-        if (isset($promotion['override_rate_bp']) && is_numeric($promotion['override_rate_bp'])) {
-            $commission = (int) round($revenueMinor * ((int) $promotion['override_rate_bp'] / 10000));
-        } elseif (isset($promotion['bonus_rate_bp']) && is_numeric($promotion['bonus_rate_bp'])) {
-            $commission += (int) round($revenueMinor * ((int) $promotion['bonus_rate_bp'] / 10000));
-        } elseif (isset($promotion['bonus_fixed_minor']) && is_numeric($promotion['bonus_fixed_minor'])) {
-            $commission += max(0, (int) $promotion['bonus_fixed_minor']);
-        } elseif (isset($promotion['multiplier']) && is_numeric($promotion['multiplier'])) {
-            $commission = (int) round($commission * (float) $promotion['multiplier']);
-        }
-
-        $promotionId = $promotion['id'] ?? $promotion['promotion_id'] ?? null;
-
-        if (is_string($promotionId) && $promotionId !== '') {
-            $metadata['applied_promotion_id'] = $promotionId;
-        }
-
-        return [max(0, $commission), $feeBp, $tierRateBp, $tierMinVolume];
-    }
-
-    /**
-     * @param  array<int, mixed>|null  $tiers
-     * @return array{rate_bp: int, min_volume_minor: int}|null
-     */
-    private function matchingTier(
-        ?array $tiers,
-        string $offerId,
-        string $affiliateId,
-        int $revenueMinor,
-        string $currency,
-    ): ?array {
-        if (! is_array($tiers) || $tiers === []) {
-            return null;
-        }
-
-        $cumulative = (int) NetworkConversionLeg::query()
-            ->withoutGlobalScopes()
-            ->where('offer_id', $offerId)
-            ->where('affiliate_id', $affiliateId)
-            ->whereIn('status', [LegStatus::Posted, LegStatus::Reversed])
-            ->where('commission_currency', $currency)
-            ->sum('revenue_minor') + $revenueMinor;
-
-        $match = null;
-
-        foreach ($tiers as $tier) {
-            if (! is_array($tier)) {
-                continue;
-            }
-
-            $tierCurrency = isset($tier['currency']) ? mb_strtoupper((string) $tier['currency']) : $currency;
-
-            if ($tierCurrency !== $currency) {
-                continue;
-            }
-
-            $floor = (int) ($tier['min_volume_minor'] ?? 0);
-
-            if ($cumulative < $floor) {
-                continue;
-            }
-
-            if ($match === null || $floor > $match['min_volume_minor']) {
-                $match = ['rate_bp' => (int) ($tier['rate_bp'] ?? 0), 'min_volume_minor' => $floor];
-            }
-        }
-
-        return $match;
     }
 
     /**

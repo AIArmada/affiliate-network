@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Ledger\Actions;
 
+use AIArmada\AffiliateNetwork\Platform\AttributionCookie;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use AIArmada\CommerceSupport\Support\OwnerTuple\OwnerTupleParser;
 use AIArmada\Orders\Contracts\OrderMetadataWriter;
@@ -19,6 +20,15 @@ final readonly class RecordOrderAttribution
         $this->merge($order, ['network_touch_at' => $clickedAt]);
     }
 
+    /** @param array<string, mixed> $snapshot */
+    public function writeCandidate(Order $order, array $snapshot, string $clickedAt): void
+    {
+        $this->merge($order, [
+            'network_touch_at' => $clickedAt,
+            'network_attribution' => AttributionCookie::sign($snapshot),
+        ]);
+    }
+
     /**
      * @param  array{
      *     link_code: string|null,
@@ -28,6 +38,7 @@ final readonly class RecordOrderAttribution
      *     offer_id: string,
      *     site_id: string|null,
      *     clicked_at: string|null,
+     *     click_id: string,
      *     sub1: string|null,
      *     sub2: string|null,
      *     sub3: string|null

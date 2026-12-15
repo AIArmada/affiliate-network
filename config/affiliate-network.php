@@ -17,6 +17,9 @@ $tables = [
     'creator_postbacks' => $tablePrefix . 'creator_postbacks',
     'postback_deliveries' => $tablePrefix . 'postback_deliveries',
     'merchant_statements' => $tablePrefix . 'merchant_statements',
+    'merchant_payments' => $tablePrefix . 'merchant_payments',
+    'merchant_credit_allocations' => $tablePrefix . 'merchant_credit_allocations',
+    'creator_payments' => $tablePrefix . 'creator_payments',
 ];
 
 return [
@@ -73,6 +76,12 @@ return [
         'http_only' => env('AFFILIATE_NETWORK_COOKIE_HTTP_ONLY', true),
         'same_site' => env('AFFILIATE_NETWORK_COOKIE_SAMESITE', 'lax'),
         'respect_dnt' => env('AFFILIATE_NETWORK_COOKIE_RESPECT_DNT', false),
+    ],
+
+    'integrations' => [
+        'affiliates' => [
+            'enabled' => false,
+        ],
     ],
 
     'checkout' => [

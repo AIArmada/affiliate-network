@@ -13,6 +13,7 @@ use AIArmada\AffiliateNetwork\Features\Ledger\Actions\FulfillConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordOrderAttribution;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\SupersedeConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
+use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLocalOrderLeg;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use AIArmada\Orders\Events\CommissionAttributionRequired;
@@ -30,6 +31,7 @@ final class FinalizeNetworkAttribution
         private readonly Fulfillment $fulfillment,
         private readonly AffiliateIdentityResolver $identities,
         private readonly RecordOrderAttribution $orderAttribution,
+        private readonly ResolveLocalOrderLeg $localOrderLeg,
     ) {}
 
     public function handle(CommissionAttributionRequired $event): void
@@ -40,6 +42,10 @@ final class FinalizeNetworkAttribution
 
         $order = $event->order;
         $metadata = is_array($order->metadata) ? $order->metadata : [];
+
+        if (data_get($metadata, 'payment_data.affiliate_commission.strategy') === 'registration_lines') {
+            return;
+        }
         $attribution = $metadata['network_attribution'] ?? null;
 
         if (! is_array($attribution)) {
@@ -52,10 +58,7 @@ final class FinalizeNetworkAttribution
             return;
         }
 
-        $leg = NetworkConversionLeg::query()
-            ->withoutGlobalScopes()
-            ->whereKey($legId)
-            ->first();
+        $leg = $this->localOrderLeg->execute($order, $attribution);
 
         if (! $leg instanceof NetworkConversionLeg || $leg->status !== LegStatus::Provisional) {
             return;
@@ -63,20 +66,24 @@ final class FinalizeNetworkAttribution
 
         $snapshot = $leg->toSnapshot();
 
-        $winner = $this->winner($metadata);
-        $reason = $this->reason($metadata, $winner);
+        $winner = $metadata['attribution_winner'] ?? null;
+        $reason = $metadata['attribution_decision_reason'] ?? null;
+
+        if (! in_array($winner, ['engine', 'network'], true) || ! is_string($reason) || $reason === '') {
+            return;
+        }
 
         $owner = $this->creatorOwner($snapshot->affiliateId);
 
-        OwnerContext::withOwner($owner, function () use ($legId, $winner, $reason): void {
+        $transitioned = OwnerContext::withOwner($owner, function () use ($legId, $winner, $reason): bool {
             if ($winner === 'engine') {
-                $this->supersedeConversionLeg->execute(
+                $superseded = $this->supersedeConversionLeg->execute(
                     $this->legModel($legId),
                     $reason,
                     ['attribution_winner' => 'engine', 'attribution_decision_reason' => $reason],
                 );
 
-                return;
+                return $superseded->wasChanged('status');
             }
 
             $confirmed = $this->confirmConversionLeg->execute(
@@ -84,12 +91,16 @@ final class FinalizeNetworkAttribution
                 ['attribution_winner' => 'network', 'attribution_decision_reason' => $reason],
             );
 
+            if (! $confirmed->wasChanged('status')) {
+                return false;
+            }
+
             $site = $confirmed->site_id === null ? null : $this->sites->findByIdUnscoped((string) $confirmed->site_id);
 
             if ($confirmed->status === LegStatus::Posted
                 && $site !== null
                 && ! $site->requireSettledForPayout
-                && $this->fulfillment->fulfillsAutomatically()) {
+                && $this->fulfillment->fulfillsAutomatically($confirmed->payout_operator)) {
                 $confirmed = $this->fulfillConversionLeg->execute((string) $confirmed->getKey());
             }
 
@@ -98,37 +109,13 @@ final class FinalizeNetworkAttribution
                 counterRevenueMinor: (int) $confirmed->revenue_minor,
                 currency: $confirmed->revenue_currency,
             ));
+
+            return true;
         });
 
-        $this->orderAttribution->writeDecision($order, $metadata, $winner, $reason);
-    }
-
-    /**
-     * @param  array<string, mixed>  $metadata
-     */
-    private function winner(array $metadata): string
-    {
-        $winner = $metadata['attribution_winner'] ?? null;
-
-        return $winner === 'engine' ? 'engine' : 'network';
-    }
-
-    /**
-     * @param  array<string, mixed>  $metadata
-     */
-    private function reason(array $metadata, string $winner): string
-    {
-        $reason = $metadata['attribution_decision_reason'] ?? null;
-
-        if (is_string($reason) && $reason !== '') {
-            return $reason;
+        if ($transitioned) {
+            $this->orderAttribution->writeDecision($order, $metadata, $winner, $reason);
         }
-
-        if ($winner === 'engine') {
-            return 'engine_won';
-        }
-
-        return array_key_exists('engine_touch_at', $metadata) ? 'engine_abstained' : 'network_alone';
     }
 
     private function legModel(string $legId): NetworkConversionLeg

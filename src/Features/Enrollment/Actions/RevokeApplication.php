@@ -7,15 +7,16 @@ namespace AIArmada\AffiliateNetwork\Features\Enrollment\Actions;
 use AIArmada\AffiliateNetwork\Data\ApplicationStatus;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferApplication;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 final class RevokeApplication
 {
     public function execute(AffiliateOfferApplication $application, string $reason, ?string $reviewedBy = null): AffiliateOfferApplication
     {
-        return DB::transaction(function () use ($application, $reason, $reviewedBy): AffiliateOfferApplication {
-            $application = AffiliateOfferApplication::query()
+        $connection = $application->getConnection();
+
+        return $connection->transaction(function () use ($application, $reason, $reviewedBy): AffiliateOfferApplication {
+            $application = $application->newQuery()
                 ->whereKey($application->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -28,13 +29,15 @@ final class RevokeApplication
                 throw new RuntimeException('Only approved applications can be revoked.');
             }
 
-            $application->update([
+            if (! $application->update([
                 'status' => ApplicationStatus::Revoked,
                 'rejection_reason' => $reason,
                 'reviewed_by' => $reviewedBy,
                 'reviewed_at' => CarbonImmutable::now(),
                 'revoked_at' => CarbonImmutable::now(),
-            ]);
+            ])) {
+                throw new RuntimeException('Application revocation was cancelled.');
+            }
 
             return $application->refresh();
         });

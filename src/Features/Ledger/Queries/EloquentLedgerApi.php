@@ -6,23 +6,117 @@ namespace AIArmada\AffiliateNetwork\Features\Ledger\Queries;
 
 use AIArmada\AffiliateNetwork\Data\LegStatus;
 use AIArmada\AffiliateNetwork\Data\NetworkLegSnapshot;
+use AIArmada\AffiliateNetwork\Data\PayoutOperator;
 use AIArmada\AffiliateNetwork\Data\SettlementStatus;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\CheckOfferCaps;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\ConversionSignalReader;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\LedgerApi;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
+use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
+use LogicException;
 
 final class EloquentLedgerApi implements ConversionSignalReader, LedgerApi
 {
     public function __construct(
         private readonly CheckOfferCaps $caps,
+        private readonly SitesApi $sites,
     ) {}
 
     public function isOfferCapped(string $offerId, ?string $affiliateId = null, int $proposedPayoutMinor = 0): ?string
     {
         return $this->caps->checkReason($offerId, $affiliateId, $proposedPayoutMinor);
+    }
+
+    public function lockAcceptedCommercialLeg(string $legId, int $connectionIdentity): ?NetworkLegSnapshot
+    {
+        $connection = (new NetworkConversionLeg)->getConnection();
+
+        if (spl_object_id($connection) !== $connectionIdentity || $connection->transactionLevel() === 0 || (new MerchantStatement)->getConnection() !== $connection) {
+            throw new LogicException('Accepted commercial handoff requires a shared active transaction.');
+        }
+
+        if (! Str::isUuid($legId)) {
+            return null;
+        }
+
+        $leg = NetworkConversionLeg::query()->withoutGlobalScopes()->whereKey($legId)
+            ->whereNull('parent_leg_id')->where('status', LegStatus::Posted)
+            ->where('payout_operator', PayoutOperator::AffiliateLedger)
+            ->lockForUpdate()->first();
+
+        if ($leg === null || ($leg->participation_grant_id !== null && $leg->participation_accepted_at === null) || $leg->site_id === null || $leg->locked_at === null
+            || $leg->locked_at->gt(CarbonImmutable::now()) || ($leg->locks_at !== null && $leg->locks_at->gt(CarbonImmutable::now()))) {
+            return null;
+        }
+
+        $site = $this->sites->lockSiteUnscoped($leg->site_id, $connectionIdentity);
+
+        if ($site === null || ! $site->isVerified()) {
+            return null;
+        }
+
+        if ($site->requireSettledForPayout) {
+            $statement = $leg->statement_id === null ? null : MerchantStatement::query()->withoutGlobalScopes()->whereKey($leg->statement_id)->sharedLock()->first();
+
+            if ($statement === null || $statement->site_id !== $leg->site_id || $statement->currency !== $leg->commission_currency || ! $statement->hasConfirmedPayment()) {
+                return null;
+            }
+        }
+
+        return $leg->toSnapshot();
+    }
+
+    public function lockCommercialCorrection(string $legId, string $affiliateId, ?string $adjustmentReference, int $connectionIdentity): ?NetworkLegSnapshot
+    {
+        $connection = (new NetworkConversionLeg)->getConnection();
+
+        if (spl_object_id($connection) !== $connectionIdentity || $connection->transactionLevel() === 0 || (new MerchantStatement)->getConnection() !== $connection) {
+            throw new LogicException('Commercial correction requires a shared active transaction.');
+        }
+
+        $root = NetworkConversionLeg::query()->withoutGlobalScopes()->whereKey($legId)
+            ->whereNull('parent_leg_id')->where('affiliate_id', $affiliateId)
+            ->where('payout_operator', PayoutOperator::AffiliateLedger)
+            ->lockForUpdate()->first();
+
+        if ($root === null || $root->site_id === null || $root->fulfilled_at === null
+            || $root->status !== ($adjustmentReference === null ? LegStatus::Reversed : LegStatus::Posted)) {
+            return null;
+        }
+
+        $key = $adjustmentReference === null ? 'rev:' . $root->getKey() : 'adj:' . $root->getKey() . ':' . $adjustmentReference;
+        $correction = NetworkConversionLeg::query()->withoutGlobalScopes()
+            ->where('parent_leg_id', $root->getKey())->where('idempotency_key', $key)
+            ->where('status', $adjustmentReference === null ? LegStatus::Reversed : LegStatus::Posted)
+            ->lockForUpdate()->first();
+
+        if ($correction === null || $correction->affiliate_id !== $root->affiliate_id
+            || $correction->site_id !== $root->site_id || $correction->managed_program_id !== $root->managed_program_id
+            || $correction->commission_currency !== $root->commission_currency
+            || $correction->payout_operator !== $root->payout_operator
+            || ($root->source_event_key !== null && ($correction->source_event_key === null || ! isset($correction->metadata['source_correction_evidence'])))) {
+            return null;
+        }
+
+        if ($adjustmentReference !== null && $correction->payout_minor > 0) {
+            $site = $this->sites->lockSiteUnscoped($root->site_id, $connectionIdentity);
+            if ($site === null || ! $site->isVerified()) {
+                return null;
+            }
+
+            if ($site->requireSettledForPayout) {
+                $statement = $correction->statement_id === null ? null : MerchantStatement::query()->withoutGlobalScopes()->whereKey($correction->statement_id)->sharedLock()->first();
+
+                if ($statement === null || $statement->site_id !== $root->site_id || $statement->currency !== $correction->commission_currency || ! $statement->hasConfirmedPayment()) {
+                    return null;
+                }
+            }
+        }
+
+        return $correction->toSnapshot();
     }
 
     public function findLegByIdempotencyKeyUnscoped(string $idempotencyKey): ?NetworkLegSnapshot
@@ -32,6 +126,16 @@ final class EloquentLedgerApi implements ConversionSignalReader, LedgerApi
             ->where('idempotency_key', $idempotencyKey)
             ->first()
             ?->toSnapshot();
+    }
+
+    public function findLocalOrderLegUnscoped(string $localOrderId): ?NetworkLegSnapshot
+    {
+        if (! Str::isUuid($localOrderId)) {
+            return null;
+        }
+
+        return NetworkConversionLeg::query()->withoutGlobalScopes()
+            ->where('local_order_id', $localOrderId)->whereNull('parent_leg_id')->first()?->toSnapshot();
     }
 
     public function findLegByLinkOrCouponUnscoped(
@@ -53,6 +157,10 @@ final class EloquentLedgerApi implements ConversionSignalReader, LedgerApi
 
         if ($linkId !== null && $linkId !== '') {
             $query->where('link_id', $linkId);
+
+            if ($couponCode !== null && $couponCode !== '') {
+                $query->where('coupon_code', mb_strtoupper(mb_trim($couponCode)));
+            }
         } elseif ($couponCode !== null && $couponCode !== '' && $siteId !== null) {
             $query->whereNull('link_id')->where('coupon_code', mb_strtoupper(mb_trim($couponCode)));
         } elseif ($offerId !== null && $offerId !== '') {

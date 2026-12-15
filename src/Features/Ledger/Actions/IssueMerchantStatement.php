@@ -15,28 +15,32 @@ final class IssueMerchantStatement
 {
     public function execute(string $statementId): MerchantStatement
     {
-        $statement = (new MerchantStatement)->getConnection()->transaction(function () use ($statementId): MerchantStatement {
+        [$statement, $issued] = (new MerchantStatement)->getConnection()->transaction(function () use ($statementId): array {
             $statement = MerchantStatement::ownerScopeConfig()->enabled
                 ? OwnerWriteGuard::findOrFailForOwner(MerchantStatement::class, $statementId, lockForUpdate: true)
                 : MerchantStatement::query()->whereKey($statementId)->lockForUpdate()->firstOrFail();
 
             if ($statement->status !== SettlementStatus::Draft) {
-                return $statement;
+                return [$statement, false];
             }
 
             $issuedAt = CarbonImmutable::now();
             $dueDays = max(0, (int) config('affiliate-network.statements.due_days', 30));
 
-            $statement->forceFill([
+            if (! $statement->forceFill([
                 'status' => SettlementStatus::Issued,
                 'issued_at' => $issuedAt,
                 'due_at' => $issuedAt->addDays($dueDays),
-            ])->save();
+            ])->save()) {
+                throw new RuntimeException('Merchant statement issuance was cancelled.');
+            }
 
-            return $statement;
+            return [$statement, true];
         });
 
-        event(new MerchantStatementIssued($statement->toSummary()));
+        if ($issued) {
+            event(new MerchantStatementIssued($statement->toSummary()));
+        }
 
         return $statement;
     }

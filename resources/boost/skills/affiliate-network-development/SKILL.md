@@ -35,8 +35,8 @@ composer test:phpstan
 | `Sites` | `CreateSite`, `RegisterSite`, `UpdateSite`, `VerifySite`, `VerifySiteByStrategy`, `GenerateVerificationToken`, `IssueCatalogToken`, `RotateCatalogToken`, `RejectSite`, `SuspendSite`, `ReinstateSite`, `AdjustMerchantPrepaidBalance`, `RecordSiteSyncStatus`, `DeleteSite` | `SitesApi`, `SiteLookupQuery` |
 | `Catalog` | `CreateOffer`, `SubmitOffer`, `UpdateOffer`, `PublishOffer`, `ArchiveOffer`, `DeleteOffer`, `ArchiveExpiredOffers`, `SyncSiteOffers`, `SyncOfferCreatives`, `CreateCategory`, `UpdateCategory`, `DeleteCategory`, `CreateCreative`, `UpdateCreative`, `DeleteCreative` | `CatalogApi`, `OfferDiscoveryQuery`, `OfferMetricsQuery`, `EvaluateOfferRestrictions`, `EvaluateActivePromotion`, `ResolvePublicOfferQuery` |
 | `Enrollment` | `ApplyToOffer`, `ApproveApplication`, `RejectApplication`, `RevokeApplication`, `InviteAffiliateToOffer`, `AcceptOfferInvitation`, `RevokeOfferInvitation`, `UpsertOfferDeal`, `RevokeOfferDeal`, `DeleteOfferEnrollments` | `EnrollmentApi`, `ApplicationStatusQuery` |
-| `Attribution` | `CreateOfferLink`, `CreateCreativeLink`, `AssignOfferCoupon`, `RevokeOfferCoupon`, `DeactivateOfferLink`, `IncrementLinkClicks`, `RecordLinkCounters`, `RecountLinkCounters`, `DeleteOfferLinks` | `AttributionApi`, `CreativePayloadQuery`, `LinkStatsQuery`, `ResolveOfferLinkQuery`, `ResolveOfferCouponQuery` |
-| `Ledger` | `RecordNetworkConversion`, `PostConversionLeg`, `ConfirmConversionLeg`, `SupersedeConversionLeg`, `LockMaturedLegs`, `ReverseConversionLeg`, `AdjustConversionLeg`, `FulfillConversionLeg`, `CheckOfferCaps`, `GenerateMerchantStatement`, `IssueMerchantStatement`, `MarkMerchantStatementPaid`, `VoidMerchantStatement`, `ReconcileOfferLedger`, `RecordOrderAttribution` | `LedgerApi`, `CreatorBalancesQuery`, `LedgerReconciliationQuery`, `MerchantReceivablesQuery`, `ResolveLegOwnerQuery` |
+| `Attribution` | `CreateOfferLink`, `CreateCreativeLink`, `AssignOfferCoupon`, `RevokeOfferCoupon`, `DeactivateOfferLink`, `SynchronizeLinkClicks`, `RecordLinkCounters`, `RecountLinkCounters`, `DeleteOfferLinks` | `AttributionApi`, `CreativePayloadQuery`, `LinkStatsQuery`, `ResolveOfferLinkQuery`, `ResolveOfferCouponQuery` |
+| `Ledger` | `RecordNetworkConversion`, `PostConversionLeg`, `ConfirmConversionLeg`, `SupersedeConversionLeg`, `LockMaturedLegs`, `ReverseConversionLeg`, `AdjustConversionLeg`, `FulfillConversionLeg`, `CheckOfferCaps`, `GenerateMerchantStatement`, `IssueMerchantStatement`, `RecordMerchantPayment`, `VoidMerchantStatement`, `ReconcileOfferLedger`, `RecordOrderAttribution` | `LedgerApi`, `CreatorCommercialSummaryQuery`, `LedgerReconciliationQuery`, `MerchantReceivablesQuery`, `ResolveLegOwnerQuery` |
 | `Postbacks` | `ConfigureCreatorPostback`, `DeleteCreatorPostback`, `EnqueueCreatorPostbacks`, `DeliverCreatorPostback` | `PostbacksApi` |
 
 ## Canonical write patterns
@@ -75,7 +75,7 @@ $leg = app(RecordNetworkConversion::class)->execute(
 ## The nine power features
 
 1. **Locking window** — set `offer.locking_days` or `site.default_locking_days`; `LockMaturedLegs::execute()` matures `pending`→`posted`.
-2. **Statements + prepaid/spend caps** — `GenerateMerchantStatement` → `IssueMerchantStatement` → `MarkMerchantStatementPaid`/`VoidMerchantStatement`; `CheckOfferCaps` enforces site balance/caps.
+2. **Statements + prepaid/spend caps** — `GenerateMerchantStatement` → `IssueMerchantStatement` → `RecordMerchantPayment`/`VoidMerchantStatement`; `CheckOfferCaps` enforces site balance/caps.
 3. **Private/unlisted invitations + deals** — `InviteAffiliateToOffer`, `AcceptOfferInvitation`, `UpsertOfferDeal`.
 4. **Linkless coupons** — `AssignOfferCoupon`, `AttributionApi::resolveCouponForSite`, pass `couponCode` to conversions.
 5. **Outbound creator postbacks + sub IDs** — `ConfigureCreatorPostback`, `EnqueueCreatorPostbacks`; `{sub1}`/`{sub2}`/`{sub3}` macros and HMAC-SHA256 signatures.
@@ -107,7 +107,7 @@ $leg = app(RecordNetworkConversion::class)->execute(
 
 Merchant → network (enabled by `postbacks.enabled`):
 
-- `POST {prefix}/conversions` — `site`, one of `link_code`/`coupon_code`, `external_reference`, `revenue_minor`, `currency?`, `event_type?`, `sub_id`/`sub_id_2`/`sub_id_3`, `country?`, `channel?`, `device?`, `engine_touch_at` (present, nullable), `network_clicked_at`.
+- `POST {prefix}/conversions` — `site`, one of `link_code`/`coupon_code`, `external_reference`, `revenue_minor`, `currency?`, `event_type?`, `sub_id`/`sub_id_2`/`sub_id_3`, `country?`, `channel?`, `device?`, `engine_touch_at` (present, nullable), `network_clicked_at`, `occurred_at` (required transaction instant; unchanged on retry).
 - `POST {prefix}/conversions/void` — adds `reason`; idempotent reversal.
 - `POST {prefix}/conversions/adjust` — `adjustment_reference` plus `delta_revenue_minor` or `new_revenue_minor`.
 - Auth: bearer catalog token (`IssueCatalogToken`/`RotateCatalogToken`), constant-time check via `SitesApi::matchesCatalogToken`.

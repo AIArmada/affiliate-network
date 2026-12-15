@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Features\Enrollment\Actions;
 
 use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
+use AIArmada\AffiliateNetwork\Contracts\ManagedProgramEnrollment;
 use AIArmada\AffiliateNetwork\Data\ApplicationStatus;
 use AIArmada\AffiliateNetwork\Data\OfferStatus;
 use AIArmada\AffiliateNetwork\Data\OfferVisibility;
 use AIArmada\AffiliateNetwork\Data\RestrictionContext;
 use AIArmada\AffiliateNetwork\Events\ApplicationApproved;
 use AIArmada\AffiliateNetwork\Events\ApplicationSubmitted;
+use AIArmada\AffiliateNetwork\Exceptions\AffiliatesNotInstalled;
 use AIArmada\AffiliateNetwork\Exceptions\ApplicationAlreadySubmittedException;
 use AIArmada\AffiliateNetwork\Exceptions\RestrictionViolatedException;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
@@ -85,107 +87,143 @@ final class ApplyToOffer
         $affiliateOwner = OwnerContext::fromTypeAndId($affiliate->ownerType, $affiliate->ownerId);
         $connection = (new AffiliateOfferApplication)->getConnection();
 
-        return $connection->transaction(function () use ($offer, $site, $affiliateId, $reason, $invitationToken, $connection, $owner, $affiliateOwner): AffiliateOfferApplication {
+        if ((new AffiliateOfferInvitation)->getConnection() !== $connection) {
+            throw new RuntimeException('Offer enrollment requires a shared database connection.');
+        }
+
+        return $connection->transaction(function () use ($offer, $site, $affiliateId, $reason, $invitationToken, $restrictionContext, $connection, $owner, $affiliateOwner): AffiliateOfferApplication {
             OwnerContext::withOwner($affiliateOwner, fn () => $this->affiliateProfileGuard->lockForWrite($affiliateId, spl_object_id($connection)));
 
-            return OwnerContext::withOwner($owner, function () use ($offer, $site, $affiliateId, $reason, $invitationToken, $connection): AffiliateOfferApplication {
-                $invitation = $this->activeInvitation($offer, $affiliateId, $invitationToken);
+            return OwnerContext::withOwner($owner, function () use ($offer, $site, $affiliateId, $reason, $invitationToken, $restrictionContext, $connection, $affiliateOwner): AffiliateOfferApplication {
+                [$offer, $site] = $this->lockEnrollmentScope($offer, $site, spl_object_id($connection));
 
-                if ($invitationToken !== null && $invitationToken !== '' && $invitation === null) {
+                if ($restrictionContext !== null) {
+                    $violation = $this->catalog->evaluateRestrictions($offer, $restrictionContext);
+
+                    if ($violation !== null) {
+                        throw RestrictionViolatedException::forOffer($offer->id, $violation);
+                    }
+                }
+
+                $explicitInvitation = $invitationToken !== null && $invitationToken !== '';
+                $invitation = $explicitInvitation ? $this->activeInvitation($offer, $affiliateId, $invitationToken) : null;
+
+                if ($explicitInvitation && $invitation === null) {
                     throw new RuntimeException('Invitation is no longer valid.');
                 }
 
-                if ($offer->visibility !== OfferVisibility::Public && $invitation === null) {
-                    throw new RuntimeException('This offer is invite-only.');
-                }
+                $existing = AffiliateOfferApplication::query()
+                    ->where('offer_id', $offer->id)
+                    ->where('affiliate_id', $affiliateId)
+                    ->lockForUpdate()
+                    ->first();
 
-                if ($invitation !== null) {
-                    $invitation->update(['accepted_at' => CarbonImmutable::now()]);
-                }
+                if ($existing !== null) {
+                    if ($existing->status === ApplicationStatus::Revoked) {
+                        throw ApplicationAlreadySubmittedException::forOffer($offer->id);
+                    }
 
-                return $connection->transaction(function () use ($offer, $site, $affiliateId, $reason, $invitation, $connection): AffiliateOfferApplication {
-                    $existing = AffiliateOfferApplication::query()
-                        ->where('offer_id', $offer->id)
-                        ->where('affiliate_id', $affiliateId)
-                        ->first();
-
-                    if ($existing instanceof AffiliateOfferApplication) {
-                        if ($existing->status === ApplicationStatus::Revoked) {
+                    if ($existing->status !== ApplicationStatus::Rejected) {
+                        if ($explicitInvitation) {
                             throw ApplicationAlreadySubmittedException::forOffer($offer->id);
-                        }
-
-                        if ($existing->status === ApplicationStatus::Rejected) {
-                            $cooldownDays = (int) config('affiliate-network.applications.cooldown_days', 7);
-                            $base = $existing->rejected_at ?? $existing->updated_at;
-                            $canReapply = CarbonImmutable::parse($base)->addDays($cooldownDays)->isPast();
-
-                            if (! $canReapply) {
-                                throw ApplicationAlreadySubmittedException::forOffer($offer->id);
-                            }
-
-                            $existing->update([
-                                'status' => ApplicationStatus::Pending,
-                                'reason' => $reason,
-                                'rejection_reason' => null,
-                                'reviewed_by' => null,
-                                'reviewed_at' => null,
-                            ]);
-
-                            $application = $existing->fresh() ?? $existing;
-
-                            event(new ApplicationSubmitted(...$this->eventPayload($application, $offer, $site)));
-
-                            return $application;
                         }
 
                         return $existing;
                     }
 
-                    $autoApprove = ! $offer->requiresApproval
-                        || (bool) config('affiliate-network.applications.auto_approve', false)
-                        || ($invitation?->auto_approve === true);
+                    $cooldownDays = (int) config('affiliate-network.applications.cooldown_days', 7);
+                    $base = $existing->rejected_at ?? $existing->updated_at;
 
-                    $status = $autoApprove ? ApplicationStatus::Approved : ApplicationStatus::Pending;
-
-                    try {
-                        return $connection->transaction(function () use ($offer, $site, $affiliateId, $reason, $invitation, $status, $connection): AffiliateOfferApplication {
-                            $application = AffiliateOfferApplication::query()->create([
-                                'offer_id' => $offer->id,
-                                'affiliate_id' => $affiliateId,
-                                'invitation_id' => $invitation?->getKey(),
-                                'status' => $status,
-                                'reason' => $reason,
-                                'reviewed_at' => $status === ApplicationStatus::Approved ? CarbonImmutable::now() : null,
-                                'approved_at' => $status === ApplicationStatus::Approved ? CarbonImmutable::now() : null,
-                            ]);
-
-                            event(new ApplicationSubmitted(...$this->eventPayload($application, $offer, $site)));
-
-                            if ($status === ApplicationStatus::Approved) {
-                                $connection->afterCommit(fn () => event(new ApplicationApproved(
-                                    ...$this->eventPayload($application, $offer, $site, approved: true),
-                                )));
-                            }
-
-                            return $application;
-                        });
-                    } catch (QueryException $exception) {
-                        if (! self::isUniqueConstraintViolation($exception)) {
-                            throw $exception;
-                        }
-
-                        $raced = AffiliateOfferApplication::query()
-                            ->where('offer_id', $offer->id)
-                            ->where('affiliate_id', $affiliateId)
-                            ->first();
-
-                        if ($raced === null) {
-                            throw $exception;
-                        }
-
-                        return $raced;
+                    if (! CarbonImmutable::parse($base)->addDays($cooldownDays)->isPast()) {
+                        throw ApplicationAlreadySubmittedException::forOffer($offer->id);
                     }
-                }, attempts: 3);
+                }
+
+                $invitation ??= $this->activeInvitation($offer, $affiliateId, null);
+
+                if ($offer->visibility !== OfferVisibility::Public && $invitation === null) {
+                    throw new RuntimeException('This offer is invite-only.');
+                }
+
+                if ($existing !== null) {
+                    $this->joinManagedProgram($offer, $site, $affiliateId, $affiliateOwner, spl_object_id($connection));
+
+                    if (! $existing->update([
+                        'status' => ApplicationStatus::Pending,
+                        'invitation_id' => $invitation?->getKey(),
+                        'reason' => $reason,
+                        'rejection_reason' => null,
+                        'reviewed_by' => null,
+                        'reviewed_at' => null,
+                        'approved_at' => null,
+                        'rejected_at' => null,
+                    ])) {
+                        throw new RuntimeException('Offer reapplication was cancelled.');
+                    }
+
+                    $this->consumeInvitation($invitation);
+                    $application = $existing->fresh() ?? $existing;
+                    event(new ApplicationSubmitted(...$this->eventPayload($application, $offer, $site)));
+
+                    return $application;
+                }
+
+                $autoApprove = ! $offer->requiresApproval
+                    || (bool) config('affiliate-network.applications.auto_approve', false)
+                    || ($invitation?->auto_approve === true);
+
+                $status = $autoApprove ? ApplicationStatus::Approved : ApplicationStatus::Pending;
+
+                try {
+                    return $connection->transaction(function () use ($offer, $site, $affiliateId, $reason, $invitation, $status, $connection, $affiliateOwner): AffiliateOfferApplication {
+                        $this->joinManagedProgram($offer, $site, $affiliateId, $affiliateOwner, spl_object_id($connection));
+
+                        $application = AffiliateOfferApplication::query()->create([
+                            'offer_id' => $offer->id,
+                            'affiliate_id' => $affiliateId,
+                            'invitation_id' => $invitation?->getKey(),
+                            'status' => $status,
+                            'reason' => $reason,
+                            'reviewed_at' => $status === ApplicationStatus::Approved ? CarbonImmutable::now() : null,
+                            'approved_at' => $status === ApplicationStatus::Approved ? CarbonImmutable::now() : null,
+                        ]);
+
+                        if (! $application->exists) {
+                            throw new RuntimeException('Offer application was cancelled.');
+                        }
+
+                        $this->consumeInvitation($invitation);
+                        event(new ApplicationSubmitted(...$this->eventPayload($application, $offer, $site)));
+
+                        if ($status === ApplicationStatus::Approved) {
+                            $connection->afterCommit(fn () => event(new ApplicationApproved(
+                                ...$this->eventPayload($application, $offer, $site, approved: true),
+                            )));
+                        }
+
+                        return $application;
+                    });
+                } catch (QueryException $exception) {
+                    if (! self::isUniqueConstraintViolation($exception)) {
+                        throw $exception;
+                    }
+
+                    $raced = AffiliateOfferApplication::query()
+                        ->where('offer_id', $offer->id)
+                        ->where('affiliate_id', $affiliateId)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($raced === null) {
+                        throw $exception;
+                    }
+
+                    if ($explicitInvitation || (! $raced->isPending() && ! $raced->isApproved())) {
+                        throw ApplicationAlreadySubmittedException::forOffer($offer->id);
+                    }
+
+                    return $raced;
+                }
             });
         }, attempts: 3);
     }
@@ -206,6 +244,55 @@ final class ApplyToOffer
             'ownerType' => $site->ownerType,
             'ownerId' => $site->ownerId,
         ];
+    }
+
+    /** @return array{OfferRecord, SiteRecord} */
+    private function lockEnrollmentScope(OfferRecord $offer, SiteRecord $site, int $connectionIdentity): array
+    {
+        $lockedOffer = $this->catalog->lockOfferUnscoped($offer->id, $connectionIdentity);
+        $lockedSite = $this->sites->lockSiteUnscoped($site->id, $connectionIdentity);
+
+        if ($lockedOffer === null || $lockedSite === null
+            || $lockedOffer->status !== OfferStatus::Published
+            || ! $lockedSite->isVerified()
+            || $lockedOffer->siteId !== $site->id
+            || $lockedOffer->managedProgramId !== $offer->managedProgramId
+            || $lockedOffer->payoutOperator !== $offer->payoutOperator
+            || $lockedSite->ownerType !== $site->ownerType
+            || (string) $lockedSite->ownerId !== (string) $site->ownerId) {
+            throw new RuntimeException('Offer or merchant scope changed during enrollment.');
+        }
+
+        return [$lockedOffer, $lockedSite];
+    }
+
+    private function joinManagedProgram(OfferRecord $offer, SiteRecord $site, string $affiliateId, ?Model $affiliateOwner, int $connectionIdentity): void
+    {
+        if ($offer->managedProgramId === null) {
+            return;
+        }
+
+        if (! app()->bound(ManagedProgramEnrollment::class)) {
+            throw AffiliatesNotInstalled::forFeature('managed program enrollment');
+        }
+
+        OwnerContext::withOwner($affiliateOwner, fn () => app(ManagedProgramEnrollment::class)->join(
+            $offer->managedProgramId,
+            $affiliateId,
+            $site->ownerType,
+            $site->ownerId,
+            $site->id,
+            $offer->id,
+            $offer->payoutOperator->value,
+            $connectionIdentity,
+        ));
+    }
+
+    private function consumeInvitation(?AffiliateOfferInvitation $invitation): void
+    {
+        if ($invitation !== null && (! $invitation->isActive() || ! $invitation->update(['accepted_at' => CarbonImmutable::now()]))) {
+            throw new RuntimeException('Invitation acceptance was cancelled or is no longer valid.');
+        }
     }
 
     private function activeInvitation(OfferRecord $offer, string $affiliateId, ?string $token): ?AffiliateOfferInvitation

@@ -38,7 +38,17 @@ final readonly class NetworkLegSnapshot
         public ?string $subId,
         public ?string $subId2,
         public ?string $subId3,
+        public PayoutOperator $payoutOperator,
         public array $metadata = [],
         public ?CarbonImmutable $occurredAt = null,
+        public ?string $managedProgramId = null,
+        public ?string $canonicalTrackingLinkId = null,
+        public ?string $verifiedClickId = null,
+        public ?CarbonImmutable $verifiedClickedAt = null,
+        public ?string $canonicalPromotionCodeId = null,
+        public ?string $redemptionReference = null,
+        public ?string $participationGrantId = null,
+        public ?CarbonImmutable $participationAcceptedAt = null,
+        public ?string $localOrderId = null,
     ) {}
 }

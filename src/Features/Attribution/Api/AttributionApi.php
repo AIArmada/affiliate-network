@@ -10,9 +10,15 @@ interface AttributionApi
 {
     public function findLinkByIdUnscoped(string $linkId): ?OfferLinkRecord;
 
+    public function findManagedLinkByPublicIdUnscoped(string $publicLinkId): ?OfferLinkRecord;
+
+    public function verifiedManagedLinkTouch(OfferLinkRecord $link, string $clickId): ?CarbonImmutable;
+
     public function resolveLinkBySlug(string $slug): ?OfferLinkRecord;
 
     public function findLinkBySlugUnscoped(string $slug, bool $requireActive = false): ?OfferLinkRecord;
+
+    public function findCouponForSite(string $siteId, string $code): ?OfferCouponRecord;
 
     public function resolveCouponForSite(string $siteId, string $code, ?CarbonImmutable $at = null): ?OfferCouponRecord;
 

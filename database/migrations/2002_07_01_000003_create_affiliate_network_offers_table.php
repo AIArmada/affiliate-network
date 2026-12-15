@@ -38,6 +38,8 @@ return new class extends Migration
             $table->jsonb('restrictions')->nullable();
             $table->jsonb('metadata')->nullable();
 
+            $table->string('payout_operator', 32)->default('host-manual');
+            $table->uuid('managed_program_id')->nullable()->index();
             $table->string('external_program_id')->nullable()->index();
             $table->string('subject_type', 64)->nullable();
             $table->string('subject_key')->nullable();
@@ -72,6 +74,7 @@ return new class extends Migration
             $table->index('category_id');
             $table->index('ends_at');
             $table->index(['site_id', 'external_program_id', 'subject_key']);
+            $table->index(['site_id', 'managed_program_id', 'subject_key'], 'network_offer_managed_subject_lookup');
             $table->index(['status', 'visibility']);
         });
     }

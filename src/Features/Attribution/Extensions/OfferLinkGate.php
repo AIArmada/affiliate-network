@@ -8,6 +8,7 @@ use AIArmada\AffiliateNetwork\Data\RestrictionContext;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferLinkRecord;
 use AIArmada\AffiliateNetwork\Features\Attribution\Models\AffiliateOfferLink;
+use AIArmada\AffiliateNetwork\Features\Attribution\Queries\ManagedPromotionEligibility;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\EnrollmentApi;
@@ -26,17 +27,21 @@ final class OfferLinkGate implements FallbackRedirectGateInterface, LinkGateInte
         private readonly SitesApi $sites,
         private readonly EnrollmentApi $enrollments,
         private readonly LedgerApi $ledger,
+        private readonly ManagedPromotionEligibility $managedEligibility,
     ) {}
 
     public function blockedReason(LinkGateContext $link): ?string
     {
-        if ($link->subjectType !== (new AffiliateOfferLink)->getMorphClass()) {
-            return null;
+        $networkSubject = $link->subjectType === (new AffiliateOfferLink)->getMorphClass();
+        $offerLink = $networkSubject
+            ? $this->attribution->findLinkByIdUnscoped((string) $link->subjectId)
+            : $this->attribution->findManagedLinkByPublicIdUnscoped($link->id);
+
+        if (! $offerLink instanceof OfferLinkRecord) {
+            return $networkSubject ? 'link_unknown' : null;
         }
 
-        $offerLink = $this->attribution->findLinkByIdUnscoped((string) $link->subjectId);
-
-        if (! $offerLink instanceof OfferLinkRecord || $offerLink->linkId !== $link->id) {
+        if ($offerLink->linkId !== $link->id || (! $networkSubject && $offerLink->canonicalTrackingLinkId !== $link->subjectId)) {
             return 'link_unknown';
         }
 
@@ -58,7 +63,12 @@ final class OfferLinkGate implements FallbackRedirectGateInterface, LinkGateInte
             return 'site_unverified';
         }
 
-        if ($offer->requiresApproval && ! $this->enrollments->isApprovedForOfferUnscoped($offer->id, $offerLink->affiliateId)) {
+        if (! $this->enrollments->allowsPromotionUnscoped($offer, $offerLink->affiliateId)) {
+            return 'not_approved';
+        }
+
+        if (($offer->managedProgramId !== null && $offerLink->canonicalTrackingLinkId === null)
+            || ! $this->managedEligibility->allows($offer->id, $offerLink->affiliateId, $offerLink->canonicalTrackingLinkId, $offerLink->canonicalTrackingLinkId === null ? null : $offerLink->linkId)) {
             return 'not_approved';
         }
 
@@ -71,13 +81,13 @@ final class OfferLinkGate implements FallbackRedirectGateInterface, LinkGateInte
 
     public function fallbackUrl(LinkGateContext $link, string $reason): ?string
     {
-        if ($link->subjectType !== (new AffiliateOfferLink)->getMorphClass()) {
-            return null;
-        }
+        $networkSubject = $link->subjectType === (new AffiliateOfferLink)->getMorphClass();
+        $offerLink = $networkSubject
+            ? $this->attribution->findLinkByIdUnscoped((string) $link->subjectId)
+            : $this->attribution->findManagedLinkByPublicIdUnscoped($link->id);
 
-        $offerLink = $this->attribution->findLinkByIdUnscoped((string) $link->subjectId);
-
-        if (! $offerLink instanceof OfferLinkRecord || $offerLink->linkId !== $link->id) {
+        if (! $offerLink instanceof OfferLinkRecord || $offerLink->linkId !== $link->id
+            || (! $networkSubject && $offerLink->canonicalTrackingLinkId !== $link->subjectId)) {
             return null;
         }
 

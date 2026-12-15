@@ -18,6 +18,7 @@ use AIArmada\AffiliateNetwork\Features\Enrollment\Actions\ApplyToOffer;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Actions\ApproveApplication;
 use AIArmada\AffiliateNetwork\Features\Attribution\Actions\CreateOfferLink;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordNetworkConversion;
+use AIArmada\AffiliateNetwork\Data\ExternalCommissionOutcome;
 
 $site = app(SitesApi::class)->findById($siteId);        // ?SiteRecord
 
@@ -49,6 +50,7 @@ $leg = app(RecordNetworkConversion::class)->execute(
     5999,          // $59.99 in minor units
     'USD',
     'ORDER-123',
+    externalCommission: new ExternalCommissionOutcome($site->id, 'ORDER-123', 'purchase', 600, 'USD', 'MERCHANT-EVIDENCE-123'),
 );
 ```
 
@@ -449,6 +451,7 @@ $stats = app(AttributionApi::class)->linkStats($linkId);
 
 ```php
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordNetworkConversion;
+use AIArmada\AffiliateNetwork\Data\ExternalCommissionOutcome;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
 
 $leg = app(RecordNetworkConversion::class)->execute(
@@ -466,17 +469,15 @@ $leg = app(RecordNetworkConversion::class)->execute(
     subId2: 'sidebar',
     subId3: 'banner-728x90',
     metadata: [],
+    externalCommission: new ExternalCommissionOutcome($siteId, 'ORDER-123', 'purchase', 600, 'USD', 'MERCHANT-EVIDENCE-123'),
 );
 ```
 
 - A non-empty `externalReference` is required.
-- Idempotent on `(link|coupon, reference, event_type)`; replays return the
-  existing leg with no counter update or event.
-- On a currency mismatch the conversion is counted but commission/fee/payout are
-  zero; the leg keeps reported revenue for audit.
-- Commission precedence: active deal → `event_rates[eventType]` → fixed rate →
-  volume tier → base rate. The fee is basis points on commission; payout is
-  commission minus fee.
+- Idempotent on `(site, reference, event_type)`; matching replays return the existing leg, and conflicting evidence is rejected.
+- Managed offers delegate commission to Affiliates. External offers require an authoritative `ExternalCommissionOutcome`; offer rate, tier and promotion fields are informational, not a calculation engine.
+- External commission currency must match the agreed commercial currency. Positive commission must match the site's funding currency when configured. Revenue is recorded separately.
+- Network calculates only its contractual fee and the remaining payout.
 - A non-zero locking window turns `Posted` into `Pending` with `locks_at`.
 - Automatic engine fulfillment runs only when the site does not require
   settlement; standalone installs stay unfulfilled until the host records a run.
@@ -485,6 +486,7 @@ $leg = app(RecordNetworkConversion::class)->execute(
 
 ```php
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\PostConversionLeg;
+use AIArmada\AffiliateNetwork\Data\ExternalCommissionOutcome;
 
 $leg = app(PostConversionLeg::class)->execute(
     offerId: $offerId,
@@ -495,7 +497,7 @@ $leg = app(PostConversionLeg::class)->execute(
     eventType: 'purchase',
     status: LegStatus::Posted,
     linkId: $linkId,
-    couponId: null,
+
     couponCode: null,
     siteId: $siteId,
     linkCode: null,
@@ -504,29 +506,30 @@ $leg = app(PostConversionLeg::class)->execute(
     subId3: null,
     metadata: [],
     occurredAt: null,
+    externalCommission: new ExternalCommissionOutcome($siteId, 'ORDER-1001', 'purchase', 8990, 'MYR', 'MERCHANT-EVIDENCE-1001'),
 );
 ```
 
 `PostConversionLeg` is idempotent on the derived idempotency key
-(`leg:link:{id}:{reference}:{event}` or `leg:coupon:{id}:{reference}:{event}`).
+(`leg:` plus the SHA-256 digest of merchant site, external reference and event type). A second link or coupon cannot claim the same event.
 
-### Creator balances (derived at read time)
+### Creator commercial outcomes (derived at read time)
 
 ```php
-use AIArmada\AffiliateNetwork\Features\Ledger\Queries\CreatorBalancesQuery;
+use AIArmada\AffiliateNetwork\Features\Ledger\Queries\CreatorCommercialSummaryQuery;
 
-$balances = app(CreatorBalancesQuery::class)->for($affiliateId);
-// array<string, CreatorBalanceSummary> keyed by currency
+$balances = app(CreatorCommercialSummaryQuery::class)->for($affiliateId);
+// array<string, CreatorCommercialSummary> keyed by currency
 
 $usd = $balances['USD'];
 $usd->pendingMinor;      // pending legs
-$usd->payableMinor;      // posted, unfulfilled
-$usd->paidMinor;         // posted, fulfilled
+$usd->unfulfilledMinor;      // posted, unfulfilled
+$usd->recordedFulfillmentMinor;         // posted, fulfillment recorded (not proof of payment)
 $usd->reversedMinor;     // reversed legs
-$usd->netPayableMinor;   // payable + clawbacks from reversed fulfilled legs
+$usd->postFulfillmentReversalMinor;   // compensating reversals after a recorded fulfillment
 ```
 
-No balance rows are persisted; every number is computed from legs.
+No creator balance is represented by this summary. Every number is computed from commercial legs within the active owner scope. Read actual creator balances and payout status from the Affiliates engine in integrated operation.
 
 ---
 
@@ -551,7 +554,7 @@ Precedence for the window: `offer.locking_days` →
 ```php
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\GenerateMerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\IssueMerchantStatement;
-use AIArmada\AffiliateNetwork\Features\Ledger\Actions\MarkMerchantStatementPaid;
+use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordMerchantPayment;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\VoidMerchantStatement;
 use Carbon\CarbonImmutable;
 
@@ -566,7 +569,7 @@ $statement = app(GenerateMerchantStatement::class)->execute(
 $statement = app(IssueMerchantStatement::class)->execute((string) $statement->getKey());
 // draft -> issued, stamps issued_at + due_at (statements.due_days)
 
-$statement = app(MarkMerchantStatementPaid::class)->execute(
+$statement = app(RecordMerchantPayment::class)->execute(
     (string) $statement->getKey(),
     'BANK-REF-778',
 );
@@ -576,7 +579,7 @@ $statement = app(VoidMerchantStatement::class)->execute((string) $statement->get
 
 - Only `posted` legs with no `statement_id` and no `parent_leg_id` attach to a
   statement.
-- `MarkMerchantStatementPaid` fulfils attached legs only when the site has
+- `RecordMerchantPayment` fulfils attached legs only after full verified settlement and when the site has
   `require_settled_for_payout = true` (pay-when-paid gate).
 - Paid or void statements cannot be voided.
 
@@ -599,20 +602,23 @@ use AIArmada\AffiliateNetwork\Features\Ledger\Actions\ConfirmConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\SupersedeConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\FulfillConversionLeg;
 
-// Partial refund / price correction: -$10.00 revenue, proportional money split
+// External partial refund: provide the authoritative corrected total commission
 $adjustment = app(AdjustConversionLeg::class)->execute(
     (string) $leg->getKey(),
     'ADJ-1',            // adjustment reference (idempotency)
     -1000,              // delta revenue in minor units (non-zero)
     'partial refund',
+    newCommissionMinor: 500,
+    commissionEvidenceReference: 'MERCHANT-ADJ-EVIDENCE-1',
 );
 
+// Managed adjustments omit both external commission arguments; Affiliates reprices the original accepted schedule.
 // Full reversal posts a negated companion leg; reversed legs never pay
 $reversed = app(ReverseConversionLeg::class)->execute((string) $leg->getKey(), 'refund');
 
 // Attribution deciders
-app(ConfirmConversionLeg::class)->execute($leg, ['attribution_winner' => 'network']);
-app(SupersedeConversionLeg::class)->execute($leg, 'engine_won', ['attribution_winner' => 'engine']);
+app(ConfirmConversionLeg::class)->execute($leg, ['attribution_winner' => 'network', 'attribution_decision_reason' => 'network_last_touch']);
+app(SupersedeConversionLeg::class)->execute($leg, 'engine_won', ['attribution_winner' => 'engine', 'attribution_decision_reason' => 'last_touch']);
 
 // Explicit fulfillment (standalone hosts)
 app(FulfillConversionLeg::class)->execute((string) $leg->getKey(), 'PAYOUT-REG-1');
@@ -721,6 +727,26 @@ php artisan affiliate-network:reconcile [--offer={offerId}] [--repair] [--fail-o
 # Mature pending legs whose locking window elapsed
 php artisan affiliate-network:lock-matured [--as-of=...]
 
-# Generate statements for a period (defaults to last month), optionally issue
+# Generate unbilled statements through last month, optionally restrict the period and issue
 php artisan affiliate-network:generate-statements [--period-start=...] [--period-end=...] [--issue]
 ```
+
+Without an explicit period start, statement generation includes eligible, previously unbilled legs from earlier periods through the selected cutoff. Each merchant/currency statement records the earliest eligible occurrence month as its period start. Late-posted legs appear on a subsequent statement; issued statements are never reopened or rewritten. An explicit start restricts the selection to the requested window.
+
+### Authorized merchant credit allocation
+
+Issued negative merchant statements are credit notes. A host must bind `MerchantCreditAuthorization` before an operator can explicitly allocate a positive amount from a credit note to an issued receivable of the same merchant, owner and currency. Call `AllocateMerchantCredit::execute($creditStatementId, $statementId, $amountMinor, $authorizationReference)`. The reference is immutable and replay-safe; allocation cannot exceed the remaining credit or receivable. The Filament statement screens expose this operation only when the authorization contract is bound. Credit notes are not cash receipts. A receivable closed wholly or partly by credits becomes `credit_settled`, not `paid`; the verified-cash creator fulfillment gate remains closed. There is no automatic cash refund, netting of independent statements, or provider activation. Actual treasury and funding decisions remain host responsibilities.
+
+### Verified host-manual creator cash payments
+
+A fulfillment receipt is a handoff acknowledgement, not cash evidence. A host that independently verifies actual disbursements may bind `CreatorPaymentVerifier` and call `RecordCreatorPayment::execute($rootLegId, $reference)`. The verifier returns exact recipient, merchant, currency, explicit payer reference, amount, provider transaction identity and confirmed time. Each transfer is allocated once, to one root obligation, and partial receipts cannot exceed its posted net payout after signed adjustments. The same payer must be evidenced for subsequent receipts. Merchant pay-when-paid rules still require actual verified cash; credits do not release this gate. The creator commercial summary exposes historical gross verified host cash separately from handoff and reversal values, not a spendable balance. Integrated obligations retain Affiliates as their payout authority. No cash initiation, automatic provider binding, or refund/recovery of paid cash is implied by this operation.
+
+### Local order commission execution
+
+Local commission attribution is executed through a single ordered pipeline under the canonical owner-scoped order lock. The Affiliates handler records the decision; explicitly enabled Network integration decorates the pipeline with its provisional and finalization stages. Both direct attribution event delivery and fulfillment replay honor the immutable order completion marker. A thrown stage rolls back the same-database decision and accounting writes. Registration-line attribution remains owned by its dedicated checkout step. Independent remote event arbitration is a separate acceptance requirement.
+
+Automatic same-runtime Affiliate ledger fulfillment is part of the commercial acceptance transaction. If it throws before a durable handoff, the new commercial leg, funding reservation and link counters roll back together. The identical report can then retry without leaving an accepted but unfulfilled event merely because its first request failed. Deferred pay-when-paid and explicit manual handoffs retain their own settlement gates.
+
+### Creator enrollment projections and accepted commercial fees
+
+Use `EnrollmentApi::creatorApplicationStatusMap()` for the current creator's applications spanning merchants. The method checks affiliate ownership before removing the merchant scope. `applicationStatusMap()` remains the merchant-scoped query. Commercial acceptance reads the negotiated network fee under the same transaction and offer lock, including delegated creators; it never treats creator visibility as evidence that the merchant deal does not exist. A local-order-bound conversion cannot be replayed through the posting API without the original local order identity.

@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Database\Factories;
 use AIArmada\AffiliateNetwork\Data\OfferSource;
 use AIArmada\AffiliateNetwork\Data\OfferStatus;
 use AIArmada\AffiliateNetwork\Data\OfferVisibility;
+use AIArmada\AffiliateNetwork\Data\PayoutOperator;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCategory;
 use AIArmada\AffiliateNetwork\Features\Sites\Models\AffiliateSite;
@@ -37,6 +38,7 @@ class AffiliateOfferFactory extends Factory
             'terms' => $this->faker->paragraph(),
             'status' => OfferStatus::Published,
             'source' => OfferSource::Manual,
+            'payout_operator' => config('affiliate-network.integrations.affiliates.enabled', false) ? PayoutOperator::AffiliateLedger : PayoutOperator::HostManual,
             'rate_base_bp' => $this->faker->numberBetween(500, 2500),
             'rate_fixed_minor' => null,
             'network_fee_bp' => null,

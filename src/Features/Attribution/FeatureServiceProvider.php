@@ -7,7 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Attribution;
 use AIArmada\AffiliateNetwork\Contracts\AffiliateReferenceReader;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Attribution\EntryPoints\Http\Middleware\TrackNetworkLinkCookie;
-use AIArmada\AffiliateNetwork\Features\Attribution\EntryPoints\Listeners\IncrementNetworkLinkClicks;
+use AIArmada\AffiliateNetwork\Features\Attribution\EntryPoints\Listeners\SynchronizeNetworkLinkClicks;
 use AIArmada\AffiliateNetwork\Features\Attribution\Extensions\OfferLinkGate;
 use AIArmada\AffiliateNetwork\Features\Attribution\Models\AffiliateOfferCoupon;
 use AIArmada\AffiliateNetwork\Features\Attribution\Models\AffiliateOfferLink;
@@ -36,7 +36,7 @@ final class FeatureServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        Event::listen(LinkClicked::class, IncrementNetworkLinkClicks::class);
+        Event::listen(LinkClicked::class, SynchronizeNetworkLinkClicks::class);
 
         if (config('affiliate-network.checkout.enabled', false)) {
             $this->registerCookieMiddleware();

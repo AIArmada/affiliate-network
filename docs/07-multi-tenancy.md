@@ -112,7 +112,7 @@ OwnerContext::withOwner($owner, function (): void {
 | `RecordNetworkConversion` | affiliate identity's owner (fallback: null) |
 | `AdjustConversionLeg`, `LockMaturedLegs` | `ResolveLegOwnerQuery::forLeg($leg)` |
 | `GenerateMerchantStatement`, `VoidMerchantStatement` | site owner |
-| `MarkMerchantStatementPaid` | statement's own row (already owner scoped) |
+| `RecordMerchantPayment` | statement's own row (already owner scoped) |
 | `AdjustMerchantPrepaidBalance` | site owner |
 | `RegisterSite` | the passed `$owner` |
 
@@ -123,9 +123,7 @@ merchant or creator.
 
 ## Affiliate profiles in combined installs
 
-When the Affiliates identity adapter is bound and either
-`affiliate-network.owner.enabled` or `affiliates.owner.enabled` is true,
-affiliate-facing writes require a merchant `Affiliate` row.
+When the Affiliates identity adapter is bound, affiliate-facing writes require a canonical merchant `Affiliate` row regardless of owner scoping.
 `ApplyToOffer`, `CreateOfferLink`, `CreateCreativeLink`,
 `AssignOfferCoupon`, and conversion posting throw
 `Exceptions\AffiliateProfileRequired` before relationship owner validation can
@@ -142,12 +140,11 @@ $resolver->lockForWrite($affiliateId, spl_object_id($connection));       // seri
 `lockForWrite()` must run inside an active transaction. It locks the canonical affiliate identity row (or host user row for `UserKeyIdentityDriver`) so network writes cannot race an affiliate removal guard.
 
 `UserKeyIdentityDriver` returns `false` from `requiresMerchantProfile()`, and
-the identity driver still falls back to the host user for display/reporting
-reads. Standalone installs therefore keep working without affiliate records.
+standalone installs use that explicit identity adapter. Integrated installs never fall back to a user or matching email for reads or writes.
 
 ## Standalone identity: `UserKeyIdentityDriver`
 
-When the engine is absent, the package binds `UserKeyIdentityDriver`. It:
+When integration is disabled, the package binds `UserKeyIdentityDriver`. It:
 
 - Resolves the host user as the affiliate identity.
 - Reads `handle` when present, else assigns a stable `creator-{hash}` handle.

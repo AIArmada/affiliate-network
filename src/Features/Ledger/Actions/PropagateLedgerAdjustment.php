@@ -7,11 +7,11 @@ namespace AIArmada\AffiliateNetwork\Features\Ledger\Actions;
 use AIArmada\AffiliateNetwork\Contracts\NetworkLedger;
 use AIArmada\AffiliateNetwork\Data\FulfillmentReceipt;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
-use AIArmada\AffiliateNetwork\Data\SettlementStatus;
+use AIArmada\AffiliateNetwork\Data\PayoutOperator;
+use AIArmada\AffiliateNetwork\Exceptions\AffiliatesNotInstalled;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
-use AIArmada\AffiliateNetwork\Platform\LedgerSourceRef;
 use Carbon\CarbonImmutable;
 use RuntimeException;
 
@@ -19,9 +19,17 @@ final readonly class PropagateLedgerAdjustment
 {
     public function __construct(private SitesApi $sites, private ?NetworkLedger $ledger = null) {}
 
-    public function available(): bool
+    public function available(PayoutOperator $operator): bool
     {
-        return $this->ledger !== null;
+        if ($operator === PayoutOperator::HostManual) {
+            return false;
+        }
+
+        if ($this->ledger === null) {
+            throw AffiliatesNotInstalled::forFeature('selected payout operator');
+        }
+
+        return true;
     }
 
     /**
@@ -30,23 +38,32 @@ final readonly class PropagateLedgerAdjustment
      */
     public function execute(NetworkConversionLeg $root, NetworkConversionLeg $adjustment): void
     {
-        if ($this->ledger === null || $adjustment->fulfilled_at !== null) {
+        if (! $this->available($root->payout_operator) || $adjustment->fulfilled_at !== null) {
             return;
         }
 
         if ($root->fulfilled_at === null || $root->status !== LegStatus::Posted
+            || $adjustment->payout_operator !== $root->payout_operator
             || $adjustment->parent_leg_id !== (string) $root->getKey()
             || $adjustment->status !== LegStatus::Posted) {
             throw new RuntimeException('Adjustment fulfillment requires its fulfilled posted root.');
         }
 
-        $site = $root->site_id === null ? null : $this->sites->findByIdUnscoped($root->site_id);
+        if ($adjustment->payout_minor > 0) {
+            $site = $root->site_id === null ? null : $this->sites->lockSiteUnscoped($root->site_id, spl_object_id($root->getConnection()));
 
-        if ($site?->requireSettledForPayout === true && $adjustment->payout_minor > 0) {
-            if ($adjustment->statement_id === null || ! MerchantStatement::query()->withoutGlobalScopes()
-                ->whereKey($adjustment->statement_id)->where('site_id', $root->site_id)
-                ->where('status', SettlementStatus::Paid)->exists()) {
+            if ($site === null || ! $site->isVerified()) {
                 return;
+            }
+
+            if ($site->requireSettledForPayout) {
+                $statement = $adjustment->statement_id === null ? null : MerchantStatement::query()->withoutGlobalScopes()
+                    ->whereKey($adjustment->statement_id)->where('site_id', $root->site_id)
+                    ->where('currency', $adjustment->commission_currency)->sharedLock()->first();
+
+                if ($statement === null || ! $statement->hasConfirmedPayment()) {
+                    return;
+                }
             }
         }
 
@@ -68,8 +85,9 @@ final readonly class PropagateLedgerAdjustment
             throw new RuntimeException('Adjustment metadata is incomplete.');
         }
 
-        $posted = $this->ledger->adjustPosting(
-            LedgerSourceRef::forLeg($root->link_id, $root->coupon_code, (string) $root->offer_id, $root->site_id),
+        $ledger = $this->ledger ?? throw AffiliatesNotInstalled::forFeature('selected payout operator');
+        $posted = $ledger->adjustPosting(
+            $root->site_id ?? throw new RuntimeException('A commercial event requires a merchant site.'),
             (string) $root->external_reference,
             $reference,
             (int) $adjustment->revenue_minor,
@@ -86,7 +104,7 @@ final readonly class PropagateLedgerAdjustment
 
         $receipt = new FulfillmentReceipt(
             legId: (string) $adjustment->getKey(),
-            adapter: 'engine-payouts',
+            adapter: 'affiliate-ledger',
             reference: $posted->id,
             fulfilledAt: CarbonImmutable::now(),
         );
@@ -94,9 +112,11 @@ final readonly class PropagateLedgerAdjustment
         $metadata = $adjustment->metadata ?? [];
         $metadata['fulfilled'] = $receipt->toArray();
 
-        $adjustment->forceFill([
+        if (! $adjustment->forceFill([
             'fulfilled_at' => $receipt->fulfilledAt,
             'metadata' => $metadata,
-        ])->save();
+        ])->save()) {
+            throw new RuntimeException('Adjustment fulfillment receipt persistence was cancelled.');
+        }
     }
 }

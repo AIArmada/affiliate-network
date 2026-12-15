@@ -6,7 +6,6 @@ namespace AIArmada\AffiliateNetwork\Platform;
 
 use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
 use AIArmada\AffiliateNetwork\Exceptions\AffiliateProfileRequired;
-use AIArmada\CommerceSupport\Support\OwnerScopeConfigFactory;
 
 final readonly class AffiliateProfileGuard
 {
@@ -16,12 +15,7 @@ final readonly class AffiliateProfileGuard
 
     public function assertCanWriteFor(string $affiliateId): void
     {
-        if (
-            (! OwnerScopeConfigFactory::forModelClass(RelatedModelResolver::resolve('site'))->enabled
-                && ! OwnerScopeConfigFactory::fromConfig('affiliates.owner')->enabled)
-            || ! $this->identities->requiresMerchantProfile()
-            || $this->identities->hasMerchantProfile($affiliateId)
-        ) {
+        if (! $this->identities->requiresMerchantProfile() || $this->identities->hasMerchantProfile($affiliateId)) {
             return;
         }
 

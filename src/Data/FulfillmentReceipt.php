@@ -7,7 +7,7 @@ namespace AIArmada\AffiliateNetwork\Data;
 use Carbon\CarbonImmutable;
 
 /**
- * Proof that a creator leg was fulfilled, by whichever adapter paid it.
+ * Recorded fulfillment or handoff acknowledgement, not confirmation of creator payment.
  */
 final readonly class FulfillmentReceipt
 {

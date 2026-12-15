@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Database\Factories;
 
 use AIArmada\AffiliateNetwork\Data\LegStatus;
+use AIArmada\AffiliateNetwork\Data\PayoutOperator;
 use AIArmada\AffiliateNetwork\Features\Attribution\Models\AffiliateOfferLink;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
@@ -27,6 +28,7 @@ class NetworkConversionLegFactory extends Factory
         return [
             'link_id' => null,
             'offer_id' => AffiliateOfferFactory::new(),
+            'payout_operator' => config('affiliate-network.integrations.affiliates.enabled', false) ? PayoutOperator::AffiliateLedger : PayoutOperator::HostManual,
             'site_id' => null,
             'affiliate_id' => fn () => (string) Str::uuid(),
             'link_code' => fn () => Str::random(16),
@@ -74,6 +76,7 @@ class NetworkConversionLegFactory extends Factory
     {
         return $this->state(fn (): array => [
             'offer_id' => $offer->getKey(),
+            'payout_operator' => $offer->payout_operator,
             'site_id' => $offer->site_id,
         ]);
     }

@@ -18,7 +18,7 @@ title: Installation
 - `aiarmada/commerce-support` (owner scoping, money, HTTP guards)
 - `aiarmada/links` (public tracked redirects)
 - Spatie Media Library v11 (creative assets; `intervention/image` only if you convert formats)
-- `aiarmada/affiliates` (optional; binds the engine identity, ledger, fulfillment, and catalog adapters)
+- `aiarmada/affiliates` (optional; explicitly enabled engine identity, ledger, fulfillment, and catalog adapters)
 
 ## Install via Composer
 
@@ -33,6 +33,16 @@ fulfillment, or mirror local catalogs, also require the engine:
 composer require aiarmada/affiliates
 ```
 
+In the host's `config/affiliate-network.php`, explicitly set:
+
+```php
+'integrations' => [
+    'affiliates' => ['enabled' => true],
+],
+```
+
+Installation alone never activates the integration. Local checkout requires this explicit integration. Missing engine contracts fail application boot.
+
 ## Publish Configuration
 
 ```bash
@@ -45,7 +55,7 @@ php artisan vendor:publish --tag=affiliate-network-config
 php artisan migrate
 ```
 
-The package ships **13** migrations (prefix configurable via
+The package ships **16** migrations (prefix configurable via
 `database.tables` / `database.table_prefix`):
 
 | # | Migration | Table |
@@ -63,6 +73,9 @@ The package ships **13** migrations (prefix configurable via
 | `000011` | `create_affiliate_network_creator_postbacks_table` | `affiliate_network_creator_postbacks` |
 | `000012` | `create_affiliate_network_postback_deliveries_table` | `affiliate_network_postback_deliveries` |
 | `000013` | `create_affiliate_network_merchant_statements_table` | `affiliate_network_merchant_statements` |
+| `000014` | `create_affiliate_network_merchant_payments_table` | `affiliate_network_merchant_payments` |
+| `000015` | `create_affiliate_network_merchant_credit_allocations_table` | `affiliate_network_merchant_credit_allocations` |
+| `000016` | `create_affiliate_network_creator_payments_table` | `affiliate_network_creator_payments` |
 
 Manual creative files use the `public` disk. `commerce-support` loads the Media
 Library migration when no published copy exists, with UUID morph keys matching

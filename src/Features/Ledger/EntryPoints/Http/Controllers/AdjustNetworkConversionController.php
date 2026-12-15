@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Http\Controllers;
 
+use AIArmada\AffiliateNetwork\Contracts\ProgramAttributionAuthority;
+use AIArmada\AffiliateNetwork\Exceptions\CapExceededException;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferCouponRecord;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferLinkRecord;
@@ -23,6 +25,7 @@ final class AdjustNetworkConversionController extends Controller
         SitesApi $sites,
         AttributionApi $attribution,
         LedgerApi $ledger,
+        ProgramAttributionAuthority $authority,
         AdjustConversionLeg $adjustConversionLeg,
     ): JsonResponse {
         $siteIdentifier = $request->input('site');
@@ -48,6 +51,8 @@ final class AdjustNetworkConversionController extends Controller
             'delta_revenue_minor' => ['required_without:new_revenue_minor', 'prohibits:new_revenue_minor', 'nullable', 'integer'],
             'new_revenue_minor' => ['required_without:delta_revenue_minor', 'nullable', 'integer', 'min:0'],
             'reason' => ['nullable', 'string', 'max:120'],
+            'new_commission_minor' => ['nullable', 'integer', 'min:0'],
+            'commission_evidence_reference' => ['nullable', 'string', 'max:120'],
         ]);
 
         $eventType = is_string($validated['event_type'] ?? null) && $validated['event_type'] !== ''
@@ -62,7 +67,7 @@ final class AdjustNetworkConversionController extends Controller
             : null;
 
         $link = $linkCode === null ? null : $attribution->findLinkBySlugUnscoped($linkCode);
-        $coupon = $couponCode === null ? null : $attribution->resolveCouponForSite($site->id, $couponCode);
+        $coupon = $couponCode === null ? null : $attribution->findCouponForSite($site->id, $couponCode);
 
         if ($link instanceof OfferLinkRecord && $link->siteId !== null && $link->siteId !== $site->id) {
             return response()->json(['message' => 'Link not found.'], 404);
@@ -93,14 +98,29 @@ final class AdjustNetworkConversionController extends Controller
             : 'adjustment';
 
         try {
+            $sourceCorrection = null;
+
+            if ($leg->managedProgramId !== null) {
+                $existing = $ledger->findLegByIdempotencyKeyUnscoped('adj:' . $leg->id . ':' . $validated['adjustment_reference']);
+
+                if ($existing === null) {
+                    $sourceCorrection = $authority->verifyManagedCorrection($site->id, $leg->externalReference, $leg->eventType, $validated['adjustment_reference'], 'adjust');
+                }
+            }
+
             $adjustment = $adjustConversionLeg->execute(
                 $leg->id,
                 $validated['adjustment_reference'],
                 $delta,
                 $reason,
                 $newRevenue,
+                isset($validated['new_commission_minor']) ? (int) $validated['new_commission_minor'] : null,
+                $validated['commission_evidence_reference'] ?? null,
+                $sourceCorrection,
+                remote: true,
+                authorizedSiteId: $site->id,
             );
-        } catch (InvalidArgumentException $exception) {
+        } catch (CapExceededException | InvalidArgumentException $exception) {
             return response()->json(['message' => $exception->getMessage()], 422);
         }
 

@@ -18,6 +18,8 @@ return new class extends Migration
             $table->foreignUuid('site_id');
             $table->string('affiliate_id')->index();
             $table->string('code', 64);
+            $table->uuid('canonical_promotion_code_id')->nullable()->unique();
+            $table->uuid('canonical_program_id')->nullable();
             $table->boolean('is_active')->default(true);
             $table->timestampTz('starts_at')->nullable();
             $table->timestampTz('ends_at')->nullable();
