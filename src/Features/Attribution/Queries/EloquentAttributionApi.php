@@ -12,6 +12,7 @@ use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferCouponRecord;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferLinkRecord;
 use AIArmada\AffiliateNetwork\Features\Attribution\Models\AffiliateOfferLink;
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
+use AIArmada\CommerceSupport\Support\MoneyNormalizer;
 use AIArmada\Links\Models\Link;
 use AIArmada\Links\Models\LinkClick;
 use Carbon\CarbonImmutable;
@@ -153,7 +154,7 @@ final class EloquentAttributionApi implements AttributionApi
             ->get()
             ->map(static fn (object $row): array => [
                 'currency' => $row->currency,
-                'revenue' => (int) $row->revenue,
+                'revenue' => MoneyNormalizer::checkedMinor($row->revenue),
                 'clicks' => (int) $row->clicks,
                 'conversions' => (int) $row->conversions,
             ])
