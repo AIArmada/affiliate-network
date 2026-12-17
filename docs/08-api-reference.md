@@ -273,7 +273,7 @@ MerchantStatementIssued(MerchantStatementSummary $statement)
 | Exception | Raised when |
 |---|---|
 | `ApplicationAlreadySubmittedException` | Reapplication during cooldown, or after revocation |
-| `AffiliateProfileRequired` | Affiliate write without a merchant `Affiliate` row (combined owner installs) |
+| `AffiliateProfileRequired` | Affiliate write through explicit Affiliates integration without a merchant `Affiliate` row |
 | `AffiliatesNotInstalled` | Catalog sync requires an unavailable adapter |
 | `CapExceededException::forOffer($offerId, $reason)` | Offer/site cap reached |
 | `RestrictionViolatedException::forOffer($offerId, $reason)` | Traffic restriction violated |

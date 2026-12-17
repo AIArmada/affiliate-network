@@ -71,9 +71,11 @@ resolve the record first.
 
 ### `422 affiliate_profile_required`
 
-The Affiliates identity adapter is bound and owner mode is on, but the affiliate
-id has no merchant `Affiliate` row. Complete affiliate registration or (in a
-combined install with both owner settings disabled) use the user-key fallback.
+The explicit Affiliates integration requires a canonical merchant `Affiliate`
+profile, regardless of the owner-mode settings. Complete affiliate registration
+and the required identity mapping. Do not substitute a host user or disable owner
+isolation to bypass this check. Standalone Network installs use their configured
+external/manual identity adapter instead.
 
 ### `410 Offer was not active at the click time`
 

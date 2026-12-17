@@ -101,11 +101,11 @@ The monorepo root's `vendor/bin/dune architecture` enforces those boundaries mec
 
 1. **Validation locking window** — `Offer::locking_days`, `Site::default_locking_days`, or `locking.default_days` turn a posted conversion into a pending leg with a `locks_at` deadline; `LockMaturedLegs` matures it.
 2. **Merchant statements & prepaid/spend caps** — period statements (`GenerateMerchantStatement` → `IssueMerchantStatement` → `RecordMerchantPayment`/`VoidMerchantStatement`) plus `Site::prepaid_balance_minor` and `monthly_spend_cap_minor`.
-3. **Private/unlisted invitations & per-affiliate deals** — `InviteAffiliateToOffer` issues tokens; `ProposeOfferAgreement` overrides rates/fees per creator.
+3. **Private/unlisted invitations & per-affiliate deals** — `InviteAffiliateToOffer` issues tokens; `ProposeOfferAgreement` creates an authorized commercial agreement proposal; accepted agreements carry their approved terms. Managed offers reject Network-side rate, volume-tier and currency overrides: configure these in the canonical affiliate program. External offers may use separately authorized commercial rates and fees.
 4. **Linkless promo coupons** — `AssignOfferCoupon` produces site-unique codes resolved by `AttributionApi::resolveCouponForSite` and attributed through `coupon_code`.
 5. **Outbound creator S2S postbacks & sub IDs** — `ConfigureCreatorPostback` + `EnqueueCreatorPostbacks` deliver signed events with `sub1`/`sub2`/`sub3`.
 6. **Offer caps & smart fallback redirects** — `CheckOfferCaps` enforces daily/monthly/total/per-affiliate/payout caps; the link gate falls back to `offer.fallback_url`, `offer.fallback_offer_id`, or `links.default_fallback_url`.
-7. **Partial refund adjustments & multi-event CPA** — `AdjustConversionLeg` posts proportional companion legs; `event_rates` prices `signup`/`lead`/`purchase` separately.
+7. **Partial refund adjustments & multi-event CPA** — `AdjustConversionLeg` records companion legs using the originally accepted canonical program commission schedule for managed offers, with source correction evidence when required. External adjustments require the merchant's corrected commission total and evidence reference. External commercial event rates can describe distinct `signup`/`lead`/`purchase` terms; managed pricing remains engine-owned.
 8. **Marketplace discovery & metrics** — `OfferDiscoveryQuery` filters/sorts public offers; `OfferMetricsQuery` returns `OfferPerformanceMetrics`.
 9. **Enforced restrictions & active promotions** — `restrictions` (country/channel/device/order) and `active_promotions` evaluated at posting and enforced on redirect.
 
@@ -121,7 +121,7 @@ All tables share the configurable `database.table_prefix` (`affiliate_network_`)
 | `affiliate_network_offer_creatives` | Catalog (`offer.site`) | Banners, text, email, HTML, video, docs |
 | `affiliate_network_offer_applications` | Enrollment (`affiliate`) | Creator applications and review state |
 | `affiliate_network_offer_invitations` | Enrollment (`offer.site`) | Tokenized private/unlisted invitations |
-| `affiliate_network_offer_agreements` | Enrollment (`offer.site`) | Per-affiliate rate/fee overrides |
+| `affiliate_network_offer_agreements` | Enrollment (`offer.site`) | Authorized per-creator commercial agreements; managed program rates remain engine-owned |
 | `affiliate_network_offer_coupons` | Attribution (`offer.site`) | Affiliate-assigned promo codes |
 | `affiliate_network_offer_links` | Attribution (`affiliate`) | Tracking links + click/conversion counters |
 | `affiliate_network_conversion_legs` | Ledger (`affiliate`, fallback `offer.site`) | Append-only money legs, adjustments, reversals |
