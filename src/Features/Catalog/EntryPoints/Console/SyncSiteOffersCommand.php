@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Catalog\EntryPoints\Console;
 
-use AIArmada\AffiliateNetwork\Data\SiteSyncStatus;
 use AIArmada\AffiliateNetwork\Features\Catalog\Actions\SyncSiteOffers;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use Illuminate\Console\Command;
@@ -63,7 +62,6 @@ final class SyncSiteOffersCommand extends Command
 
             return $result['failed'] > 0 ? self::FAILURE : self::SUCCESS;
         } catch (Throwable $exception) {
-            $sites->recordSyncStatus($site->id, SiteSyncStatus::Failed);
             $this->error('Sync failed: ' . $exception->getMessage());
 
             return self::FAILURE;

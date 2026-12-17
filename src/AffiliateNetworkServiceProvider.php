@@ -6,6 +6,7 @@ namespace AIArmada\AffiliateNetwork;
 
 use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
 use AIArmada\AffiliateNetwork\Contracts\CatalogReader;
+use AIArmada\AffiliateNetwork\Contracts\CommercialAgreementAuthorizer;
 use AIArmada\AffiliateNetwork\Contracts\CreatorPostbackTransport;
 use AIArmada\AffiliateNetwork\Contracts\DnsResolver;
 use AIArmada\AffiliateNetwork\Contracts\Fulfillment;
@@ -14,6 +15,7 @@ use AIArmada\AffiliateNetwork\Contracts\ProgramAttributionAuthority;
 use AIArmada\AffiliateNetwork\Contracts\SiteContentClient;
 use AIArmada\AffiliateNetwork\Drivers\Affiliates\AffiliatesIntegration;
 use AIArmada\AffiliateNetwork\Drivers\CommunicationsNotificationDriver;
+use AIArmada\AffiliateNetwork\Drivers\DenyCommercialAgreementAuthorizer;
 use AIArmada\AffiliateNetwork\Drivers\ExternalProgramAttributionAuthority;
 use AIArmada\AffiliateNetwork\Drivers\HttpCreatorPostbackDriver;
 use AIArmada\AffiliateNetwork\Drivers\HttpSiteContentDriver;
@@ -28,12 +30,14 @@ use AIArmada\AffiliateNetwork\Features\Catalog\EntryPoints\Console\SyncSiteOffer
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCategory;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCreative;
+use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferAgreement;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferApplication;
-use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferDeal;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferInvitation;
 use AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Console\GenerateMerchantStatementsCommand;
+use AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Console\IntegrationHealthCommand;
 use AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Console\LockMaturedLegsCommand;
 use AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Console\ReconcileNetworkLedgerCommand;
+use AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Console\SendFundingAlertsCommand;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantStatement;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackDelivery;
@@ -61,6 +65,8 @@ final class AffiliateNetworkServiceProvider extends PackageServiceProvider
                 LockMaturedLegsCommand::class,
                 ReconcileNetworkLedgerCommand::class,
                 GenerateMerchantStatementsCommand::class,
+                SendFundingAlertsCommand::class,
+                IntegrationHealthCommand::class,
             ]);
     }
 
@@ -81,6 +87,7 @@ final class AffiliateNetworkServiceProvider extends PackageServiceProvider
         $this->app->bind(DnsResolver::class, NativeDnsDriver::class);
         $this->app->bind(CatalogReader::class, RemoteCatalogHttpDriver::class);
         $this->app->bind(CreatorPostbackTransport::class, HttpCreatorPostbackDriver::class);
+        $this->app->bind(CommercialAgreementAuthorizer::class, DenyCommercialAgreementAuthorizer::class);
 
         $this->app->booting(function (): void {
             if (config('affiliate-network.integrations.affiliates.enabled', false)) {
@@ -113,7 +120,7 @@ final class AffiliateNetworkServiceProvider extends PackageServiceProvider
             'affiliate_offer_creative' => AffiliateOfferCreative::class,
             'affiliate_offer_application' => AffiliateOfferApplication::class,
             'affiliate_offer_invitation' => AffiliateOfferInvitation::class,
-            'affiliate_offer_deal' => AffiliateOfferDeal::class,
+            'affiliate_offer_agreement' => AffiliateOfferAgreement::class,
             'affiliate_offer_link' => AffiliateOfferLink::class,
             'affiliate_offer_coupon' => AffiliateOfferCoupon::class,
             'network_conversion_leg' => NetworkConversionLeg::class,

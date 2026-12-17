@@ -20,9 +20,18 @@ interface SitesApi
 
     public function matchesCatalogToken(string $siteId, ?string $token): bool;
 
-    public function recordSyncStatus(string $siteId, SiteSyncStatus $status): void;
+    public function recordSyncStatus(string $siteId, SiteSyncStatus $status, bool $siteWide = true): void;
+
+    public function beginSyncGeneration(string $siteId): int;
+
+    public function assertSyncGeneration(string $siteId, int $generation, int $connectionIdentity): void;
 
     public function adjustPrepaidBalance(string $siteId, int $deltaMinor): int;
+
+    public function setFundingCurrency(string $siteId, string $currency): void;
+
+    /** @return list<SiteRecord> */
+    public function listAllUnscoped(): array;
 
     public function countVerifiedSitesUnscoped(): int;
 }

@@ -14,5 +14,14 @@ final readonly class CreatorCommercialSummary
         public int $reversedMinor,
         public int $postFulfillmentReversalMinor,
         public int $verifiedHostPaidMinor,
+        public int $payableMinor = 0,
+        public int $ledgerFulfilledMinor = 0,
+        public int $verifiedPaidMinor = 0,
+        public int $outstandingMinor = 0,
+        public int $partialPaidMinor = 0,
+        public int $unmatchedPaymentMinor = 0,
+        public int $duplicatePaymentCount = 0,
+        public bool $paidEvidenceUnknown = false,
+        public int $overpaidMinor = 0,
     ) {}
 }

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Features\Catalog\Queries;
 
 use AIArmada\AffiliateNetwork\Data\OfferStatus;
+use AIArmada\AffiliateNetwork\Data\OfferVisibility;
+use AIArmada\AffiliateNetwork\Data\PayoutOperator;
 use AIArmada\AffiliateNetwork\Data\RestrictionContext;
 use AIArmada\AffiliateNetwork\Features\Catalog\Actions\DeleteOffer;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
@@ -16,6 +18,7 @@ use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCreative;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\AffiliateNetwork\Platform\ScopesByBelongsToOwner;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
 use LogicException;
 use RuntimeException;
 
@@ -147,6 +150,41 @@ final class EloquentCatalogApi implements CatalogApi, OfferSignalReader
         $default = config('affiliate-network.links.default_fallback_url');
 
         return is_string($default) && $default !== '' ? $default : null;
+    }
+
+    public function findHostManualOfferForSite(string $siteId): ?OfferRecord
+    {
+        return AffiliateOffer::query()->withoutGlobalScopes()
+            ->where('site_id', $siteId)->whereNull('managed_program_id')
+            ->where('payout_operator', PayoutOperator::HostManual->value)
+            ->where('status', OfferStatus::Published->value)->orderBy('id')->first()?->toRecord();
+    }
+
+    public function createHealthProbeOffer(string $siteId): OfferRecord
+    {
+        $site = $this->sites->lockSiteUnscoped($siteId, spl_object_id((new AffiliateOffer)->getConnection()));
+
+        if ($site === null) {
+            throw new RuntimeException('Health probe requires an existing site.');
+        }
+
+        $offer = AffiliateOffer::create([
+            'site_id' => $siteId,
+            'name' => 'Integration health probe',
+            'slug' => 'integration-health-probe-' . Str::lower(Str::random(16)),
+            'status' => OfferStatus::Published,
+            'visibility' => OfferVisibility::Public,
+            'source' => 'manual',
+            'landing_url' => 'https://' . $site->domain . '/',
+            'payout_operator' => PayoutOperator::HostManual,
+            'rate_base_bp' => 1000,
+            'currency' => mb_strtoupper((string) ($site->budgetCurrency ?? config('affiliate-network.currency.default', 'MYR'))),
+            'requires_approval' => false,
+            'allow_deep_linking' => false,
+            'published_at' => CarbonImmutable::now(),
+        ]);
+
+        return $offer->toRecord();
     }
 
     public function countPublishedOffersUnscoped(): int

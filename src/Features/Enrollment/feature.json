@@ -4,19 +4,23 @@
   "owns": [
     "table:affiliate_network_offer_applications",
     "table:affiliate_network_offer_invitations",
-    "table:affiliate_network_offer_deals"
+    "table:affiliate_network_offer_agreements"
   ],
   "exports": [
     "FeatureServiceProvider.php",
     "Models/AffiliateOfferApplication.php",
-    "Models/AffiliateOfferDeal.php",
+    "Models/AffiliateOfferAgreement.php",
     "Models/AffiliateOfferInvitation.php",
     "Actions/ApproveApplication.php",
     "Actions/InviteAffiliateToOffer.php",
     "Actions/RejectApplication.php",
     "Actions/RevokeApplication.php",
-    "Actions/RevokeOfferDeal.php",
     "Actions/RevokeOfferInvitation.php",
-    "Actions/UpsertOfferDeal.php"
+    "Actions/ProposeOfferAgreement.php",
+    "Actions/AcceptOfferAgreement.php",
+    "Actions/RejectOfferAgreement.php",
+    "Actions/TerminateOfferAgreement.php",
+    "Actions/RenewOfferAgreement.php",
+    "Queries/ApplicationStatusQuery.php"
   ]
 }

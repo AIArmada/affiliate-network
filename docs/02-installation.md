@@ -68,7 +68,7 @@ The package ships **16** migrations (prefix configurable via
 | `000006` | `create_affiliate_network_offer_links_table` | `affiliate_network_offer_links` |
 | `000007` | `create_affiliate_network_conversion_legs_table` | `affiliate_network_conversion_legs` |
 | `000008` | `create_affiliate_network_offer_invitations_table` | `affiliate_network_offer_invitations` |
-| `000009` | `create_affiliate_network_offer_deals_table` | `affiliate_network_offer_deals` |
+| `000009` | `create_affiliate_network_offer_agreements_table` | `affiliate_network_offer_agreements` |
 | `000010` | `create_affiliate_network_offer_coupons_table` | `affiliate_network_offer_coupons` |
 | `000011` | `create_affiliate_network_creator_postbacks_table` | `affiliate_network_creator_postbacks` |
 | `000012` | `create_affiliate_network_postback_deliveries_table` | `affiliate_network_postback_deliveries` |

@@ -56,7 +56,7 @@ restrictions, and a per-offer locking window.
 
 ### Enrollment
 Creators apply (`ApplyToOffer`), accept private invitations (`AcceptOfferInvitation`),
-or receive per-affiliate custom deals (`UpsertOfferDeal`). The network owns this
+or receive per-affiliate custom deals (`ProposeOfferAgreement`). The network owns this
 enrollment flow end to end; it never touches merchant program memberships.
 
 ### Deep Links & Coupons

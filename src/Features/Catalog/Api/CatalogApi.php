@@ -37,4 +37,8 @@ interface CatalogApi
     public function fallbackUrlForOffer(string $offerId): ?string;
 
     public function countPublishedOffersUnscoped(): int;
+
+    public function findHostManualOfferForSite(string $siteId): ?OfferRecord;
+
+    public function createHealthProbeOffer(string $siteId): OfferRecord;
 }

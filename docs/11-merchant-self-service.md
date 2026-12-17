@@ -104,24 +104,23 @@ Merchants (or operators acting for them) configure settlement on the site:
 $site = app(\AIArmada\AffiliateNetwork\Features\Sites\Actions\UpdateSite::class)->execute($site, [
     'default_locking_days' => 30,             // offer.locking_days wins when set
     'require_settled_for_payout' => true,     // pay only after statement settlement
-    'prepaid_balance_minor' => 500_000,       // null = no prepaid limit
-    'budget_currency' => 'USD',
     'monthly_spend_cap_minor' => 200_000,     // null = no monthly cap
+    'exposure_limit_minor' => 1_000_000,      // postpaid exposed obligation cap; null = uncapped
 ]);
 ```
 
 - `default_locking_days` — the fallback lock window; `offer.locking_days` overrides it, then `locking.default_days`.
 - `require_settled_for_payout` — the pay-when-paid gate. When true, `RecordMerchantPayment` fulfils attached legs only after verified receipts fully settle the statement and automatic conversion fulfillment is skipped.
-- `prepaid_balance_minor` — reserved against gross commission obligations and signed adjustments in the configured funding currency; a null balance means no prepaid cap. `CheckOfferCaps` blocks insufficient funding.
+- `prepaid_balance_minor` — read-only funded balance. It is established only by verified deposits (`RecordMerchantFundingDeposit`) and debited/credited only by conversion reservations, adjustments and reversals against frozen per-reservation funded amounts. Direct site edits cannot set the balance or funding currency; the funding currency is established by the first verified deposit. A null balance means postpaid (no prepaid cap).
 - `monthly_spend_cap_minor` — blocks new commissions once the site's month-to-date spend is reached.
-- `budget_currency` — fallback pricing currency when an offer has none.
+- `budget_currency` — read-only funding currency established by the first verified deposit; also the fallback pricing currency when an offer has none.
 
-Adjust prepaid balance explicitly:
+Fund the prepaid balance only with independently verified evidence:
 
 ```php
-use AIArmada\AffiliateNetwork\Features\Sites\Actions\AdjustMerchantPrepaidBalance;
+use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordMerchantFundingDeposit;
 
-$balance = app(AdjustMerchantPrepaidBalance::class)->execute($siteId, 100_000);
+$movement = app(RecordMerchantFundingDeposit::class)->execute($siteId, 'BANK-REF');
 ```
 
 ## Statement lifecycle
@@ -178,3 +177,7 @@ stats, and postback integration settings (catalog URL + token).
 > `aiarmada/filament-affiliates` ships the *affiliate*-facing `Portal*` pages —
 > a different actor from a network merchant. The admin-only
 > `MerchantStatementResource` is not a merchant surface.
+
+### Funding corrections
+
+A verified deposit activates prepaid funding for subsequent obligations; it does not retroactively fund existing postpaid obligations. Positive corrections reserve new funding according to the current funding mode. Negative corrections reduce unfunded exposure first and release prepaid funds only when the corrected net obligation is smaller than the remaining amount actually funded. The original reservation and signed movements are retained, and a full reversal returns only the remaining net prepaid funding. Replayed corrections or reversals cannot create additional prepaid credits.

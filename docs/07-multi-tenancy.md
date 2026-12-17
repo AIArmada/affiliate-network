@@ -29,7 +29,7 @@ AFFILIATE_NETWORK_OWNER_INCLUDE_GLOBAL=false
 | `AffiliateOffer` | `ScopesByBelongsToOwner` | `site` |
 | `AffiliateOfferCreative` | `ScopesByBelongsToOwner` | `offer.site` |
 | `AffiliateOfferInvitation` | `ScopesByBelongsToOwner` | `offer.site` |
-| `AffiliateOfferDeal` | `ScopesByBelongsToOwner` | `offer.site` |
+| `AffiliateOfferAgreement` | `ScopesByBelongsToOwner` | `offer.site` |
 | `AffiliateOfferCoupon` | `ScopesByBelongsToOwner` | `offer.site` |
 | `AffiliateOfferApplication` | `ScopesByBelongsToOwner` | `offer.site` |
 | `AffiliateOfferLink` | `ScopesByBelongsToOwner` | identity owner-table projection, fallback `offer.site` |

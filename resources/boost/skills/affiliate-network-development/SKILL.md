@@ -34,7 +34,7 @@ composer test:phpstan
 |---|---|---|
 | `Sites` | `CreateSite`, `RegisterSite`, `UpdateSite`, `VerifySite`, `VerifySiteByStrategy`, `GenerateVerificationToken`, `IssueCatalogToken`, `RotateCatalogToken`, `RejectSite`, `SuspendSite`, `ReinstateSite`, `AdjustMerchantPrepaidBalance`, `RecordSiteSyncStatus`, `DeleteSite` | `SitesApi`, `SiteLookupQuery` |
 | `Catalog` | `CreateOffer`, `SubmitOffer`, `UpdateOffer`, `PublishOffer`, `ArchiveOffer`, `DeleteOffer`, `ArchiveExpiredOffers`, `SyncSiteOffers`, `SyncOfferCreatives`, `CreateCategory`, `UpdateCategory`, `DeleteCategory`, `CreateCreative`, `UpdateCreative`, `DeleteCreative` | `CatalogApi`, `OfferDiscoveryQuery`, `OfferMetricsQuery`, `EvaluateOfferRestrictions`, `EvaluateActivePromotion`, `ResolvePublicOfferQuery` |
-| `Enrollment` | `ApplyToOffer`, `ApproveApplication`, `RejectApplication`, `RevokeApplication`, `InviteAffiliateToOffer`, `AcceptOfferInvitation`, `RevokeOfferInvitation`, `UpsertOfferDeal`, `RevokeOfferDeal`, `DeleteOfferEnrollments` | `EnrollmentApi`, `ApplicationStatusQuery` |
+| `Enrollment` | `ApplyToOffer`, `ApproveApplication`, `RejectApplication`, `RevokeApplication`, `InviteAffiliateToOffer`, `AcceptOfferInvitation`, `RevokeOfferInvitation`, `ProposeOfferAgreement`, `TerminateOfferAgreement/RejectOfferAgreement`, `DeleteOfferEnrollments` | `EnrollmentApi`, `ApplicationStatusQuery` |
 | `Attribution` | `CreateOfferLink`, `CreateCreativeLink`, `AssignOfferCoupon`, `RevokeOfferCoupon`, `DeactivateOfferLink`, `SynchronizeLinkClicks`, `RecordLinkCounters`, `RecountLinkCounters`, `DeleteOfferLinks` | `AttributionApi`, `CreativePayloadQuery`, `LinkStatsQuery`, `ResolveOfferLinkQuery`, `ResolveOfferCouponQuery` |
 | `Ledger` | `RecordNetworkConversion`, `PostConversionLeg`, `ConfirmConversionLeg`, `SupersedeConversionLeg`, `LockMaturedLegs`, `ReverseConversionLeg`, `AdjustConversionLeg`, `FulfillConversionLeg`, `CheckOfferCaps`, `GenerateMerchantStatement`, `IssueMerchantStatement`, `RecordMerchantPayment`, `VoidMerchantStatement`, `ReconcileOfferLedger`, `RecordOrderAttribution` | `LedgerApi`, `CreatorCommercialSummaryQuery`, `LedgerReconciliationQuery`, `MerchantReceivablesQuery`, `ResolveLegOwnerQuery` |
 | `Postbacks` | `ConfigureCreatorPostback`, `DeleteCreatorPostback`, `EnqueueCreatorPostbacks`, `DeliverCreatorPostback` | `PostbacksApi` |
@@ -76,7 +76,7 @@ $leg = app(RecordNetworkConversion::class)->execute(
 
 1. **Locking window** — set `offer.locking_days` or `site.default_locking_days`; `LockMaturedLegs::execute()` matures `pending`→`posted`.
 2. **Statements + prepaid/spend caps** — `GenerateMerchantStatement` → `IssueMerchantStatement` → `RecordMerchantPayment`/`VoidMerchantStatement`; `CheckOfferCaps` enforces site balance/caps.
-3. **Private/unlisted invitations + deals** — `InviteAffiliateToOffer`, `AcceptOfferInvitation`, `UpsertOfferDeal`.
+3. **Private/unlisted invitations + deals** — `InviteAffiliateToOffer`, `AcceptOfferInvitation`, `ProposeOfferAgreement`.
 4. **Linkless coupons** — `AssignOfferCoupon`, `AttributionApi::resolveCouponForSite`, pass `couponCode` to conversions.
 5. **Outbound creator postbacks + sub IDs** — `ConfigureCreatorPostback`, `EnqueueCreatorPostbacks`; `{sub1}`/`{sub2}`/`{sub3}` macros and HMAC-SHA256 signatures.
 6. **Caps + fallback redirects** — conversion/payout caps and `offer.fallback_url`/`fallback_offer_id`/`links.default_fallback_url`.
@@ -87,7 +87,7 @@ $leg = app(RecordNetworkConversion::class)->execute(
 ## Owner-scoping rules
 
 - `AffiliateSite`, `AffiliateOfferCategory`, `MerchantStatement` → `HasOwner` (direct).
-- `AffiliateOffer`, `AffiliateOfferCreative`, `AffiliateOfferInvitation`, `AffiliateOfferDeal`, `AffiliateOfferCoupon`, `AffiliateOfferApplication` → `ScopesByBelongsToOwner` via `site`/`offer.site`.
+- `AffiliateOffer`, `AffiliateOfferCreative`, `AffiliateOfferInvitation`, `AffiliateOfferAgreement`, `AffiliateOfferCoupon`, `AffiliateOfferApplication` → `ScopesByBelongsToOwner` via `site`/`offer.site`.
 - `AffiliateOfferLink`, `NetworkConversionLeg` → via `affiliate`, falling back to `offer.site`.
 - Re-enter the record owner for cross-tenant flows:
   ```php

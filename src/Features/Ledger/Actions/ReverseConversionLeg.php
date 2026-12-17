@@ -13,6 +13,7 @@ use AIArmada\AffiliateNetwork\Data\VerifiedManagedCorrection;
 use AIArmada\AffiliateNetwork\Events\ConversionReversed;
 use AIArmada\AffiliateNetwork\Exceptions\AffiliatesNotInstalled;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
+use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantFundingReservation;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLegOwnerQuery;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
@@ -30,7 +31,7 @@ final class ReverseConversionLeg
         private readonly ?NetworkLedger $ledger = null,
     ) {}
 
-    public function execute(string $legId, string $reason, ?VerifiedManagedCorrection $sourceCorrection = null, bool $remote = false, ?string $authorizedSiteId = null): NetworkConversionLeg
+    public function execute(string $legId, string $reason, ?VerifiedManagedCorrection $sourceCorrection = null, bool $remote = false, ?string $authorizedSiteId = null, bool $dryRun = false): NetworkConversionLeg
     {
         $preview = NetworkConversionLeg::query()
             ->withoutGlobalScopes()
@@ -39,10 +40,10 @@ final class ReverseConversionLeg
 
         $owner = $this->owners->forLeg($preview);
 
-        return OwnerContext::withOwner($owner, fn (): NetworkConversionLeg => $this->reverse($preview, $legId, $reason, $sourceCorrection, $remote, $authorizedSiteId));
+        return OwnerContext::withOwner($owner, fn (): NetworkConversionLeg => $this->reverse($preview, $legId, $reason, $sourceCorrection, $remote, $authorizedSiteId, $dryRun));
     }
 
-    private function reverse(NetworkConversionLeg $preview, string $legId, string $reason, ?VerifiedManagedCorrection $sourceCorrection, bool $remote, ?string $authorizedSiteId): NetworkConversionLeg
+    private function reverse(NetworkConversionLeg $preview, string $legId, string $reason, ?VerifiedManagedCorrection $sourceCorrection, bool $remote, ?string $authorizedSiteId, bool $dryRun): NetworkConversionLeg
     {
         $verification = app(VerifyExternalServiceOutcome::class);
         $proof = null;
@@ -200,12 +201,18 @@ final class ReverseConversionLeg
 
             $site = $locked->site_id === null ? null : $this->sites->lockSiteUnscoped($locked->site_id, spl_object_id($locked->getConnection()));
 
-            if ($site !== null && $site->prepaidBalanceMinor !== null && $netCommission > 0) {
-                if ($site->budgetCurrency !== null && mb_strtoupper($site->budgetCurrency) !== $locked->commission_currency) {
-                    throw new InvalidArgumentException('Commission currency does not match merchant funding currency.');
+            if ($site !== null) {
+                $funding = app(ReserveConversionFunding::class);
+
+                if ((int) $locked->commission_minor > 0 && MerchantFundingReservation::query()->withoutOwnerScope()->where('leg_id', $locked->getKey())->exists()) {
+                    $funding->release((string) $locked->getKey(), $site->id, $locked->commission_currency, (int) $locked->commission_minor, CarbonImmutable::now(), spl_object_id($locked->getConnection()));
                 }
 
-                $this->sites->adjustPrepaidBalance($site->id, $netCommission);
+                foreach ($adjustments->sortByDesc('commission_minor') as $adjustment) {
+                    if ((int) $adjustment->commission_minor !== 0) {
+                        $funding->releaseAdjustment((string) $adjustment->getKey(), $site->id, $locked->commission_currency, (int) $adjustment->commission_minor, CarbonImmutable::now(), spl_object_id($locked->getConnection()));
+                    }
+                }
             }
 
             $this->voidLedgerPosting($locked, $reason);
@@ -213,7 +220,7 @@ final class ReverseConversionLeg
             return [$companion, $locked];
         }, attempts: 3);
 
-        if ($reversal->wasRecentlyCreated) {
+        if ($reversal->wasRecentlyCreated && ! $dryRun) {
             event(new ConversionReversed($original->toSnapshot(), $reversal->toSnapshot(), $reason));
         }
 

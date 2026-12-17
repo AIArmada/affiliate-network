@@ -101,8 +101,14 @@ final class ConfirmConversionLeg
                 }
 
                 $metadata['managed_commission_schedule'] = $allocation['schedule'];
+                $metadata['commercial_agreement'] = $allocation['agreement'];
+                $agreement = is_array($allocation['agreement']) ? $allocation['agreement'] : [];
                 $locked->forceFill([
                     'participation_accepted_at' => $allocation['grantId'] !== null ? CarbonImmutable::now() : null,
+                    'agreement_id' => is_string($agreement['id'] ?? null) ? $agreement['id'] : null,
+                    'agreement_version' => is_int($agreement['version'] ?? null) ? $agreement['version'] : null,
+                    'settlement_responsibility' => is_string($agreement['settlement_responsibility'] ?? null) ? $agreement['settlement_responsibility'] : null,
+                    'payment_terms_days' => is_int($agreement['payment_terms_days'] ?? null) ? $agreement['payment_terms_days'] : 0,
                     'commission_minor' => $allocation['commission'],
                     'fee_minor' => $allocation['fee'],
                     'fee_bp' => $allocation['feeBp'],
@@ -140,6 +146,7 @@ final class ConfirmConversionLeg
                 $locked->commission_currency,
                 $occurredAt,
                 spl_object_id($connection),
+                (string) $locked->getKey(),
             );
 
             if ($lockingDays > 0) {

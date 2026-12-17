@@ -6,6 +6,7 @@ namespace AIArmada\AffiliateNetwork\Drivers\Affiliates;
 
 use AIArmada\AffiliateNetwork\AffiliateNetworkServiceProvider;
 use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
+use AIArmada\AffiliateNetwork\Contracts\CreatorPayoutEvidenceReader;
 use AIArmada\AffiliateNetwork\Contracts\ManagedProgramCommission;
 use AIArmada\AffiliateNetwork\Contracts\ManagedProgramEnrollment;
 use AIArmada\AffiliateNetwork\Contracts\ManagedPromotionCodes;
@@ -26,6 +27,7 @@ use AIArmada\Affiliates\Features\Conversions\Api\AcceptedExternalConversionAutho
 use AIArmada\Affiliates\Features\Conversions\Api\OrderCommissionPipeline;
 use AIArmada\Affiliates\Features\Identity\Api\AffiliateAccessGuard;
 use AIArmada\Affiliates\Features\Identity\Api\AffiliateProfileReader;
+use AIArmada\Affiliates\Features\Payouts\Api\PayoutAllocationEvidence;
 use AIArmada\Affiliates\Features\Programs\Api\MerchantCatalog;
 use AIArmada\Affiliates\Features\Programs\Api\ProgramEnrollment;
 use AIArmada\Affiliates\Features\Programs\Api\ProgramMembershipReader;
@@ -64,6 +66,8 @@ final class AffiliatesIntegration
         $app->bind(ProgramAttributionAuthority::class, AffiliateProgramAttributionAuthority::class);
         $app->bind(AffiliateNetworkServiceProvider::LOCAL_READER_KEY, AffiliatesCatalogDriver::class);
         $app->tag([NetworkAffiliateRemovalGuard::class], AffiliateRemovalGuard::class);
+
+        $app->bind(CreatorPayoutEvidenceReader::class, static fn ($app): AffiliatesPayoutEvidenceReader => new AffiliatesPayoutEvidenceReader($app->bound(PayoutAllocationEvidence::class) ? $app->make(PayoutAllocationEvidence::class) : PayoutAllocationEvidence::class));
 
         $app->extend(
             OrderCommissionPipeline::class,

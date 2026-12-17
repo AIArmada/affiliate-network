@@ -330,7 +330,7 @@ $enrollments = app(EnrollmentApi::class);
 $enrollments->isApprovedForOffer($offerId, $affiliateId);   // bool
 $enrollments->approvedOfferIds($affiliateId, limit: 500);   // list<string>
 $enrollments->applicationStatusMap($affiliateId, $offerIds); // array<string, ApplicationStatus>
-$enrollments->activeDealFor($offerId, $affiliateId);        // ?DealRateOverride
+$enrollments->activeAgreementFor($offerId, $affiliateId);        // ?AgreementTerms
 ```
 
 ### Private/unlisted invitations
@@ -357,10 +357,10 @@ apply. Invitations can be revoked with `RevokeOfferInvitation::execute($invitati
 ### Per-affiliate custom deals
 
 ```php
-use AIArmada\AffiliateNetwork\Features\Enrollment\Actions\UpsertOfferDeal;
-use AIArmada\AffiliateNetwork\Features\Enrollment\Actions\RevokeOfferDeal;
+use AIArmada\AffiliateNetwork\Features\Enrollment\Actions\ProposeOfferAgreement;
+use AIArmada\AffiliateNetwork\Features\Enrollment\Actions\TerminateOfferAgreement/RejectOfferAgreement;
 
-$deal = app(UpsertOfferDeal::class)->execute($offerId, $affiliateId, [
+$agreement = app(ProposeOfferAgreement::class)->execute($offerId, $affiliateId, [
     'rate_base_bp' => 2000,
     'rate_fixed_minor' => null,
     'network_fee_bp' => 500,
@@ -370,7 +370,7 @@ $deal = app(UpsertOfferDeal::class)->execute($offerId, $affiliateId, [
     'ends_at' => now()->addMonths(3),
 ]);
 
-app(RevokeOfferDeal::class)->execute($deal);
+app(TerminateOfferAgreement/RejectOfferAgreement::class)->execute($deal);
 ```
 
 An active deal overrides the offer's fixed rate, tier, base rate, and fee at

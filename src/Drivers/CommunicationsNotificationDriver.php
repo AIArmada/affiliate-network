@@ -8,7 +8,10 @@ use AIArmada\AffiliateNetwork\Contracts\NotificationDispatcher;
 use AIArmada\AffiliateNetwork\Data\NotificationPayload;
 use AIArmada\AffiliateNetwork\Notifications\ApplicationApprovedNotification;
 use AIArmada\AffiliateNetwork\Notifications\ApplicationSubmittedNotification;
+use AIArmada\AffiliateNetwork\Notifications\FundingAlertNotification;
+use AIArmada\AffiliateNetwork\Notifications\IntegrationHealthNotification;
 use AIArmada\AffiliateNetwork\Notifications\NetworkConversionNotification;
+use AIArmada\AffiliateNetwork\Notifications\OfferCatalogChangedNotification;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use AIArmada\Communications\Contracts\CommunicationManager;
 use AIArmada\Communications\Data\CommunicationContextData;
@@ -97,6 +100,18 @@ final class CommunicationsNotificationDriver implements NotificationDispatcher
 
     private function notificationFor(string $purpose, NotificationPayload $payload): Notification
     {
+        if (str_contains($purpose, 'funding')) {
+            return new FundingAlertNotification($payload);
+        }
+
+        if (str_contains($purpose, 'integration')) {
+            return new IntegrationHealthNotification($payload);
+        }
+
+        if (str_contains($purpose, 'catalog')) {
+            return new OfferCatalogChangedNotification($payload);
+        }
+
         if (str_contains($purpose, 'approved')) {
             return new ApplicationApprovedNotification($payload);
         }

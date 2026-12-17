@@ -10,14 +10,21 @@ use Carbon\CarbonImmutable;
 
 final class RecordSiteSyncStatus
 {
-    public function execute(string $siteId, SiteSyncStatus $status): void
+    public function execute(string $siteId, SiteSyncStatus $status, bool $siteWide = true): void
     {
+        $now = CarbonImmutable::now();
+        $values = [
+            'sync_status' => $status,
+            'last_synced_at' => $now,
+        ];
+
+        if ($status === SiteSyncStatus::Ok && $siteWide) {
+            $values['last_successful_sync_at'] = $now;
+        }
+
         AffiliateSite::query()
             ->withoutGlobalScopes()
             ->whereKey($siteId)
-            ->update([
-                'sync_status' => $status,
-                'last_synced_at' => CarbonImmutable::now(),
-            ]);
+            ->update($values);
     }
 }

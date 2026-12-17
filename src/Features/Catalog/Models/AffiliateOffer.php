@@ -220,9 +220,9 @@ class AffiliateOffer extends Model implements Auditable
     /**
      * @return HasMany<Model, $this>
      */
-    public function deals(): HasMany
+    public function agreements(): HasMany
     {
-        return $this->hasMany(RelatedModelResolver::resolve('offer_deal'), 'offer_id');
+        return $this->hasMany(RelatedModelResolver::resolve('offer_agreement'), 'offer_id');
     }
 
     /**

@@ -98,7 +98,7 @@ Other DTOs: `NetworkConversionDraft` (merchant site ID plus separate tracking re
 
 Feature API records (immutable read models): `SiteRecord`, `OfferRecord`,
 `CategoryRecord`, `CreativeRecord`, `ApplicationRecord`, `InvitationRecord`,
-`DealRateOverride`, `OfferLinkRecord`, `OfferCouponRecord`,
+`AgreementTerms`, `OfferLinkRecord`, `OfferCouponRecord`,
 `CreatorPostbackRecord`.
 
 ## Models (13)
@@ -110,7 +110,7 @@ AffiliateOfferCategory::query()->whereNull('parent_id')->get();
 AffiliateOfferCreative::query()->where('is_active', true)->get();
 AffiliateOfferApplication::query()->where('status', ApplicationStatus::Pending)->get();
 AffiliateOfferInvitation::query()->whereNull('accepted_at')->get();
-AffiliateOfferDeal::query()->where('is_active', true)->get();
+AffiliateOfferAgreement::query()->where('is_active', true)->get();
 AffiliateOfferCoupon::query()->where('is_active', true)->get();
 AffiliateOfferLink::query()->where('is_active', true)->get();
 NetworkConversionLeg::query()->where('status', LegStatus::Posted)->get();
@@ -127,7 +127,7 @@ CreatorPostbackDelivery::query()->where('status', PostbackDeliveryStatus::Pendin
 | `AffiliateOfferCreative` | `getAssetUrl()`, `registerMediaCollections()`, `toRecord()` |
 | `AffiliateOfferApplication` | `isPending()`, `isApproved()`, `toRecord()` |
 | `AffiliateOfferInvitation` | `isActive()`, `toRecord()` |
-| `AffiliateOfferDeal` | `isActiveAt(CarbonImmutable)`, `toOverride()` |
+| `AffiliateOfferAgreement` | `isActiveAt(CarbonImmutable)`, `toOverride()` |
 | `AffiliateOfferCoupon` | `isActiveAt(CarbonImmutable)`, `toRecord()` |
 | `AffiliateOfferLink` | `isExpired()`, `trackedSlug()`, `toRecord()` |
 | `NetworkConversionLeg` | `paysOut()`, `toSnapshot()` |
@@ -175,8 +175,8 @@ app(RejectApplication::class)->execute(AffiliateOfferApplication $application, s
 app(RevokeApplication::class)->execute(AffiliateOfferApplication $application, string $reason, ?string $reviewedBy = null): AffiliateOfferApplication
 app(InviteAffiliateToOffer::class)->execute(string $offerId, ?string $affiliateId = null, ?string $invitedBy = null, ?CarbonImmutable $expiresAt = null, bool $autoApprove = true, array $metadata = []): AffiliateOfferInvitation
 app(AcceptOfferInvitation::class)->execute(string $token, string $affiliateId, ?string $reason = null): AffiliateOfferApplication
-app(UpsertOfferDeal::class)->execute(string $offerId, string $affiliateId, array $data): AffiliateOfferDeal
-app(RevokeOfferDeal::class)->execute(AffiliateOfferDeal $deal): AffiliateOfferDeal
+app(ProposeOfferAgreement::class)->execute(string $offerId, string $affiliateId, array $data): AffiliateOfferAgreement
+app(TerminateOfferAgreement/RejectOfferAgreement::class)->execute(AffiliateOfferAgreement $deal): AffiliateOfferAgreement
 
 // Attribution
 app(CreateOfferLink::class)->execute(string $offerId, string $affiliateId, array $options = []): AffiliateOfferLink
@@ -220,7 +220,7 @@ app(CatalogApi::class)->fallbackUrlForOffer($offerId);              // ?string
 app(EnrollmentApi::class)->isApprovedForOffer($offerId, $affiliateId);    // bool
 app(EnrollmentApi::class)->approvedOfferIds($affiliateId, 500);           // array
 app(EnrollmentApi::class)->applicationStatusMap($affiliateId, $offerIds); // array
-app(EnrollmentApi::class)->activeDealFor($offerId, $affiliateId);         // ?DealRateOverride
+app(EnrollmentApi::class)->activeAgreementFor($offerId, $affiliateId);         // ?AgreementTerms
 
 app(AttributionApi::class)->resolveLinkBySlug($slug);               // ?OfferLinkRecord
 app(AttributionApi::class)->resolveCouponForSite($siteId, $code);   // ?OfferCouponRecord

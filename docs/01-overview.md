@@ -83,16 +83,16 @@ The monorepo root's `vendor/bin/dune architecture` enforces those boundaries mec
 |---|---|---|
 | **Sites** | `affiliate_network_sites` | `CreateSite`, `RegisterSite`, `VerifySiteByStrategy`, `IssueCatalogToken`, `AdjustMerchantPrepaidBalance`, `SitesApi` |
 | **Catalog** | `affiliate_network_{offers,offer_categories,offer_creatives}` | `CreateOffer`, `UpdateOffer`, `PublishOffer`, `SyncSiteOffers`, `OfferDiscoveryQuery`, `OfferMetricsQuery`, `CatalogApi` |
-| **Enrollment** | `affiliate_network_{offer_applications,offer_invitations,offer_deals}` | `ApplyToOffer`, `ApproveApplication`, `InviteAffiliateToOffer`, `UpsertOfferDeal`, `EnrollmentApi` |
+| **Enrollment** | `affiliate_network_{offer_applications,offer_invitations,offer_agreements}` | `ApplyToOffer`, `ApproveApplication`, `InviteAffiliateToOffer`, `ProposeOfferAgreement`, `EnrollmentApi` |
 | **Attribution** | `affiliate_network_{offer_links,offer_coupons}` | `CreateOfferLink`, `CreateCreativeLink`, `AssignOfferCoupon`, `AttributionApi` |
-| **Ledger** | `affiliate_network_{conversion_legs,merchant_statements}` | `RecordNetworkConversion`, `PostConversionLeg`, `LockMaturedLegs`, `GenerateMerchantStatement`, `CreatorCommercialSummaryQuery`, `LedgerApi` |
+| **Ledger** | `affiliate_network_{conversion_legs,merchant_statements}` | `RecordNetworkConversion`, `PostConversionLeg`, `LockMaturedLegs`, `GenerateMerchantStatement`, `CreatorCommercialSummaryQuery`, `RecordMerchantFundingDeposit`, `ReserveConversionFunding`, `RunSiteIntegrationHealth`, `HandleMerchantTestEvent`, `LedgerApi` |
 | **Postbacks** | `affiliate_network_{creator_postbacks,postback_deliveries}` | `ConfigureCreatorPostback`, `EnqueueCreatorPostbacks`, `DeliverCreatorPostback`, `PostbacksApi` |
 
 ### The thirteen models
 
 `Features\Sites\Models\AffiliateSite` ·
 `Features\Catalog\Models\{AffiliateOffer, AffiliateOfferCategory, AffiliateOfferCreative}` ·
-`Features\Enrollment\Models\{AffiliateOfferApplication, AffiliateOfferInvitation, AffiliateOfferDeal}` ·
+`Features\Enrollment\Models\{AffiliateOfferApplication, AffiliateOfferInvitation, AffiliateOfferAgreement}` ·
 `Features\Attribution\Models\{AffiliateOfferLink, AffiliateOfferCoupon}` ·
 `Features\Ledger\Models\{NetworkConversionLeg, MerchantStatement}` ·
 `Features\Postbacks\Models\{CreatorPostbackEndpoint, CreatorPostbackDelivery}`
@@ -101,7 +101,7 @@ The monorepo root's `vendor/bin/dune architecture` enforces those boundaries mec
 
 1. **Validation locking window** — `Offer::locking_days`, `Site::default_locking_days`, or `locking.default_days` turn a posted conversion into a pending leg with a `locks_at` deadline; `LockMaturedLegs` matures it.
 2. **Merchant statements & prepaid/spend caps** — period statements (`GenerateMerchantStatement` → `IssueMerchantStatement` → `RecordMerchantPayment`/`VoidMerchantStatement`) plus `Site::prepaid_balance_minor` and `monthly_spend_cap_minor`.
-3. **Private/unlisted invitations & per-affiliate deals** — `InviteAffiliateToOffer` issues tokens; `UpsertOfferDeal` overrides rates/fees per creator.
+3. **Private/unlisted invitations & per-affiliate deals** — `InviteAffiliateToOffer` issues tokens; `ProposeOfferAgreement` overrides rates/fees per creator.
 4. **Linkless promo coupons** — `AssignOfferCoupon` produces site-unique codes resolved by `AttributionApi::resolveCouponForSite` and attributed through `coupon_code`.
 5. **Outbound creator S2S postbacks & sub IDs** — `ConfigureCreatorPostback` + `EnqueueCreatorPostbacks` deliver signed events with `sub1`/`sub2`/`sub3`.
 6. **Offer caps & smart fallback redirects** — `CheckOfferCaps` enforces daily/monthly/total/per-affiliate/payout caps; the link gate falls back to `offer.fallback_url`, `offer.fallback_offer_id`, or `links.default_fallback_url`.
@@ -121,7 +121,7 @@ All tables share the configurable `database.table_prefix` (`affiliate_network_`)
 | `affiliate_network_offer_creatives` | Catalog (`offer.site`) | Banners, text, email, HTML, video, docs |
 | `affiliate_network_offer_applications` | Enrollment (`affiliate`) | Creator applications and review state |
 | `affiliate_network_offer_invitations` | Enrollment (`offer.site`) | Tokenized private/unlisted invitations |
-| `affiliate_network_offer_deals` | Enrollment (`offer.site`) | Per-affiliate rate/fee overrides |
+| `affiliate_network_offer_agreements` | Enrollment (`offer.site`) | Per-affiliate rate/fee overrides |
 | `affiliate_network_offer_coupons` | Attribution (`offer.site`) | Affiliate-assigned promo codes |
 | `affiliate_network_offer_links` | Attribution (`affiliate`) | Tracking links + click/conversion counters |
 | `affiliate_network_conversion_legs` | Ledger (`affiliate`, fallback `offer.site`) | Append-only money legs, adjustments, reversals |
@@ -166,3 +166,12 @@ operator.
 - [Merchant self-service](11-merchant-self-service.md)
 - [Troubleshooting](99-troubleshooting.md)
 - [Filament Affiliate Network overview](../../filament-affiliate-network/docs/01-overview.md)
+
+
+## Commercial integrity extensions (N1-N5)
+
+- **Catalog sync integrity:** paginated `CatalogReader` pages, incomplete checkpoints, authoritative archive/restore, destination health checks, stale tracking and material change events.
+- **Versioned commercial agreements:** immutable `AffiliateOfferAgreement` versions with bilateral actor authorization, effective windows, renewal, termination and leg snapshots.
+- **Merchant funding controls:** verified deposit evidence, funding movements/reservations, prepaid reservations with consumption/release, postpaid exposure limits, overdue aging summary and funding alerts.
+- **Creator earnings reconciliation:** `CreatorCommercialSummaryQuery` exposes ledger-fulfilled vs verified-paid amounts, outstanding/partial/unmatched/duplicate indicators, obligation drill-down, merchant/offer/operator breakdown and periodic statements.
+- **Integration health:** isolated internal self-test and authenticated merchant test-event semantics (conversion/refund/dedup previews) persisted as non-genuine test signals with failed-request and inactivity monitoring.

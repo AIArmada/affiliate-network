@@ -50,5 +50,9 @@ final readonly class NetworkLegSnapshot
         public ?string $participationGrantId = null,
         public ?CarbonImmutable $participationAcceptedAt = null,
         public ?string $localOrderId = null,
+        public ?string $agreementId = null,
+        public ?int $agreementVersion = null,
+        public ?string $settlementResponsibility = null,
+        public int $paymentTermsDays = 0,
     ) {}
 }

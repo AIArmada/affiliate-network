@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Features\Enrollment\Actions;
 
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
+use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferAgreement;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferApplication;
-use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferDeal;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferInvitation;
 use AIArmada\CommerceSupport\Support\OwnerScopeOverride;
 use LogicException;
@@ -17,7 +17,7 @@ final class DeleteOfferEnrollments
     {
         $connection = (new AffiliateOffer)->getConnection();
 
-        foreach ([AffiliateOfferApplication::class, AffiliateOfferInvitation::class, AffiliateOfferDeal::class] as $model) {
+        foreach ([AffiliateOfferApplication::class, AffiliateOfferInvitation::class, AffiliateOfferAgreement::class] as $model) {
             if ((new $model)->getConnection() !== $connection) {
                 throw new LogicException('Offer enrollment deletion requires a shared database connection.');
             }
@@ -27,6 +27,10 @@ final class DeleteOfferEnrollments
             OwnerScopeOverride::withoutIncludeGlobal(static function () use ($offerId): void {
                 AffiliateOffer::query()->whereKey($offerId)->lockForUpdate()->firstOrFail();
             });
+
+            if (AffiliateOfferAgreement::query()->withoutGlobalScopes()->where('offer_id', $offerId)->whereNotNull('accepted_at')->exists()) {
+                throw new LogicException('Offer enrollment deletion cannot erase accepted commercial agreements.');
+            }
 
             AffiliateOfferApplication::query()
                 ->withoutGlobalScopes()
@@ -38,7 +42,7 @@ final class DeleteOfferEnrollments
                 ->where('offer_id', $offerId)
                 ->delete();
 
-            AffiliateOfferDeal::query()
+            AffiliateOfferAgreement::query()
                 ->withoutGlobalScopes()
                 ->where('offer_id', $offerId)
                 ->delete();

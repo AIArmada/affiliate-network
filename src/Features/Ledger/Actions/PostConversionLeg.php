@@ -32,6 +32,7 @@ use AIArmada\AffiliateNetwork\Platform\AffiliateProfileGuard;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -417,6 +418,7 @@ final class PostConversionLeg
                 }
 
                 $tierRateBp = $tierMinVolume = null;
+                $agreementTerms = null;
 
                 if ($status === LegStatus::Superseded) {
                     $commission = $feeBp = $fee = $payout = 0;
@@ -446,6 +448,7 @@ final class PostConversionLeg
                     $fee = $allocation['fee'];
                     $payout = $allocation['payout'];
                     $metadata['managed_commission_schedule'] = $allocation['schedule'];
+                    $metadata['commercial_agreement'] = $allocation['agreement'];
                     $tierRateBp = $tierMinVolume = null;
                 } else {
                     if ($externalCommission === null && $status !== LegStatus::Provisional) {
@@ -462,10 +465,12 @@ final class PostConversionLeg
                     }
 
                     $commission = $externalCommission->commissionMinor ?? 0;
-                    $deal = $this->enrollments->lockedDealForAcceptance($offerId, $affiliateId, $occurredAt, spl_object_id($connection));
-                    $feeBp = max(0, min(10000, $deal->networkFeeBp ?? $offer->networkFeeBp ?? (int) config('affiliate-network.fees.default_bp', 0)));
+                    $agreementTerms = $this->enrollments->lockedAgreementForAcceptance($offerId, $affiliateId, $occurredAt, spl_object_id($connection));
+                    $agreementFeeBp = $agreementTerms !== null ? $agreementTerms->networkFeeBp : null;
+                    $feeBp = max(0, min(10000, $agreementFeeBp ?? $offer->networkFeeBp ?? (int) config('affiliate-network.fees.default_bp', 0)));
                     $fee = min($commission, (int) round($commission * $feeBp / 10000));
                     $payout = $commission - $fee;
+                    $metadata['commercial_agreement'] = $agreementTerms?->toSnapshot();
                 }
 
                 if ($commission > 0 && $site?->budgetCurrency !== null && mb_strtoupper($site->budgetCurrency) !== $resolvedCurrency) {
@@ -490,6 +495,10 @@ final class PostConversionLeg
                     'participation_grant_id' => $grantId,
                     'participation_accepted_at' => $grantId !== null && in_array($effectiveStatus, [LegStatus::Pending, LegStatus::Posted], true) ? CarbonImmutable::now() : null,
                     'payout_operator' => $offer->payoutOperator,
+                    'agreement_id' => $this->agreementId($metadata),
+                    'agreement_version' => $this->agreementVersion($metadata),
+                    'settlement_responsibility' => $this->settlementResponsibility($metadata),
+                    'payment_terms_days' => $this->paymentTermsDays($metadata),
                     'site_id' => $siteId,
                     'affiliate_id' => $affiliateId,
                     'link_code' => $linkCode,
@@ -516,13 +525,16 @@ final class PostConversionLeg
                     'occurred_at' => $occurredAt,
                 ];
 
+                $legId = (string) Str::uuid7();
+
                 if (in_array($effectiveStatus, [LegStatus::Pending, LegStatus::Posted], true)) {
-                    $this->funding->execute($offerId, $affiliateId, $siteId, $commission, $payout, $resolvedCurrency, $occurredAt, spl_object_id($connection));
+                    $this->funding->execute($offerId, $affiliateId, $siteId, $commission, $payout, $resolvedCurrency, $occurredAt, spl_object_id($connection), $legId);
                 }
 
-                $created = NetworkConversionLeg::create($attributes);
+                $created = new NetworkConversionLeg($attributes);
+                $created->id = $legId;
 
-                if (! $created->exists) {
+                if (! $created->save()) {
                     throw new RuntimeException('Conversion acceptance was cancelled.');
                 }
 
@@ -557,6 +569,38 @@ final class PostConversionLeg
         }
 
         return $leg;
+    }
+
+    /** @param array<string, mixed> $metadata */
+    private function agreementId(array $metadata): ?string
+    {
+        $agreement = $metadata['commercial_agreement'] ?? null;
+
+        return is_array($agreement) && is_string($agreement['id'] ?? null) ? $agreement['id'] : null;
+    }
+
+    /** @param array<string, mixed> $metadata */
+    private function agreementVersion(array $metadata): ?int
+    {
+        $agreement = $metadata['commercial_agreement'] ?? null;
+
+        return is_array($agreement) && is_int($agreement['version'] ?? null) ? $agreement['version'] : null;
+    }
+
+    /** @param array<string, mixed> $metadata */
+    private function settlementResponsibility(array $metadata): ?string
+    {
+        $agreement = $metadata['commercial_agreement'] ?? null;
+
+        return is_array($agreement) && is_string($agreement['settlement_responsibility'] ?? null) ? $agreement['settlement_responsibility'] : null;
+    }
+
+    /** @param array<string, mixed> $metadata */
+    private function paymentTermsDays(array $metadata): int
+    {
+        $agreement = $metadata['commercial_agreement'] ?? null;
+
+        return is_array($agreement) && is_int($agreement['payment_terms_days'] ?? null) ? $agreement['payment_terms_days'] : 0;
     }
 
     private function assertReplayMatches(NetworkConversionLeg $existing, string $affiliateId, string $offerId, ?string $siteId, string $eventType, int $revenueMinor, ?string $currency, ?string $linkId, ?string $couponCode, ?CarbonImmutable $reportedOccurrence, ?ExternalCommissionOutcome $externalCommission, ?VerifiedManagedRedemption $redemption, ?string $verifiedClickId, ?string $localOrderId, ?VerifiedManagedEvent $sourceEvidence): void

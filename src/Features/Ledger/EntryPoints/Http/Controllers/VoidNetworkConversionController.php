@@ -9,6 +9,7 @@ use AIArmada\AffiliateNetwork\Data\LegStatus;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferCouponRecord;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferLinkRecord;
+use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordIntegrationSignal;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\ReverseConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\LedgerApi;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SiteRecord;
@@ -27,6 +28,7 @@ final class VoidNetworkConversionController extends Controller
         LedgerApi $ledger,
         ProgramAttributionAuthority $authority,
         ReverseConversionLeg $reverseConversionLeg,
+        RecordIntegrationSignal $signals,
     ): JsonResponse {
         $siteIdentifier = $request->input('site');
         $site = is_string($siteIdentifier) && mb_trim($siteIdentifier) !== ''
@@ -104,8 +106,12 @@ final class VoidNetworkConversionController extends Controller
                 $reversal = $companion->toSnapshot();
             }
         } catch (InvalidArgumentException $exception) {
+            $signals->execute($site->id, 'request', 'failed', 'void:invalid');
+
             return response()->json(['message' => $exception->getMessage()], 422);
         }
+
+        $signals->execute($site->id, 'request', 'success', 'void:success');
 
         return response()->json([
             'ok' => true,

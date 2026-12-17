@@ -115,9 +115,9 @@ $application = AffiliateOfferApplication::factory()
 `pending()`, `accepted()`, `revoked()`, `expired()`, `forOffer($offer)`,
 `forAffiliateId(string)`, `forEmail(string)`.
 
-## AffiliateOfferDealFactory
+## AffiliateOfferAgreementFactory
 
-`Features\Enrollment\Models\AffiliateOfferDeal::factory()`
+`Features\Enrollment\Models\AffiliateOfferAgreement::factory()`
 
 `forOffer($offer)`, `forAffiliateId(string)`, `percentage(int $rateBps = 1500)`,
 `flatRate(int $amountMinor = 500)`, `expired()`.

@@ -22,7 +22,7 @@ The service provider registers short morph aliases:
 | `affiliate_offer_creative` | `AffiliateOfferCreative` |
 | `affiliate_offer_application` | `AffiliateOfferApplication` |
 | `affiliate_offer_invitation` | `AffiliateOfferInvitation` |
-| `affiliate_offer_deal` | `AffiliateOfferDeal` |
+| `affiliate_offer_agreement` | `AffiliateOfferAgreement` |
 | `affiliate_offer_link` | `AffiliateOfferLink` |
 | `affiliate_offer_coupon` | `AffiliateOfferCoupon` |
 | `network_conversion_leg` | `NetworkConversionLeg` |
@@ -40,7 +40,7 @@ The service provider registers short morph aliases:
 | `AffiliateOffer` | `ScopesByBelongsToOwner` | `site` |
 | `AffiliateOfferCreative` | `ScopesByBelongsToOwner` | `offer.site` |
 | `AffiliateOfferInvitation` | `ScopesByBelongsToOwner` | `offer.site` |
-| `AffiliateOfferDeal` | `ScopesByBelongsToOwner` | `offer.site` |
+| `AffiliateOfferAgreement` | `ScopesByBelongsToOwner` | `offer.site` |
 | `AffiliateOfferCoupon` | `ScopesByBelongsToOwner` | `offer.site` |
 | `AffiliateOfferApplication` | `ScopesByBelongsToOwner` | `offer.site` |
 | `AffiliateOfferLink` | `ScopesByBelongsToOwner` | `affiliate`, fallback `offer.site` |
@@ -187,9 +187,9 @@ Methods: `isActive()`, `toRecord(): InvitationRecord`.
 
 ---
 
-## AffiliateOfferDeal
+## AffiliateOfferAgreement
 
-`AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferDeal`
+`AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferAgreement`
 
 Properties: `id`, `offer_id`, `affiliate_id`, `rate_base_bp`,
 `rate_fixed_minor`, `network_fee_bp`, `currency`, `volume_tiers`, `starts_at`,
@@ -197,7 +197,7 @@ Properties: `id`, `offer_id`, `affiliate_id`, `rate_base_bp`,
 
 Relations: `offer()`.
 
-Methods: `isActiveAt(CarbonImmutable $at)`, `toOverride(): DealRateOverride`.
+Methods: `isActiveAt(CarbonImmutable $at)`, `toOverride(): AgreementTerms`.
 
 ---
 

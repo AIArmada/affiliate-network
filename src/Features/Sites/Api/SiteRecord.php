@@ -29,11 +29,28 @@ final readonly class SiteRecord
         public bool $requireSettledForPayout,
         public ?string $ownerType,
         public string | int | null $ownerId,
+        public ?CarbonImmutable $lastSuccessfulSyncAt = null,
+        public ?int $exposureLimitMinor = null,
+        public ?CarbonImmutable $newCommitmentsBlockedAt = null,
+        public int $syncGeneration = 0,
     ) {}
 
     public function isVerified(): bool
     {
         return $this->status === SiteStatus::Verified && $this->verifiedAt !== null;
+    }
+
+    public function isCatalogStale(?CarbonImmutable $at = null, ?int $staleAfterHours = null): bool
+    {
+        $at ??= CarbonImmutable::now();
+        $hours = max(1, $staleAfterHours ?? (int) config('affiliate-network.sync.stale_after_hours', 48));
+
+        return $this->lastSuccessfulSyncAt === null || $this->lastSuccessfulSyncAt->lt($at->subHours($hours));
+    }
+
+    public function hasNewCommitmentRestriction(?CarbonImmutable $at = null): bool
+    {
+        return $this->newCommitmentsBlockedAt !== null && ($at === null || $this->newCommitmentsBlockedAt->lte($at));
     }
 
     public function toCatalogEndpoint(): SiteCatalogEndpoint

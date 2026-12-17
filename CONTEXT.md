@@ -52,7 +52,7 @@ keywords:
 - Owner/security: Owner-scoped (sites/categories/statements direct; offers/creatives/invitations/deals/coupons relationship-inherited through `offer.site`; applications/links/legs through `affiliate`, with `offer.site` fallback).
 
 ## Key surfaces
-- Models: `Features/Sites/Models/AffiliateSite`, `Features/Catalog/Models/{AffiliateOffer,AffiliateOfferCategory,AffiliateOfferCreative}`, `Features/Enrollment/Models/{AffiliateOfferApplication,AffiliateOfferInvitation,AffiliateOfferDeal}`, `Features/Attribution/Models/{AffiliateOfferLink,AffiliateOfferCoupon}`, `Features/Ledger/Models/{NetworkConversionLeg,MerchantStatement}`, `Features/Postbacks/Models/{CreatorPostbackEndpoint,CreatorPostbackDelivery}`
+- Models: `Features/Sites/Models/AffiliateSite`, `Features/Catalog/Models/{AffiliateOffer,AffiliateOfferCategory,AffiliateOfferCreative}`, `Features/Enrollment/Models/{AffiliateOfferApplication,AffiliateOfferInvitation,AffiliateOfferAgreement}`, `Features/Attribution/Models/{AffiliateOfferLink,AffiliateOfferCoupon}`, `Features/Ledger/Models/{NetworkConversionLeg,MerchantStatement}`, `Features/Postbacks/Models/{CreatorPostbackEndpoint,CreatorPostbackDelivery}`
 - Actions: `Features/Sites/Actions/*`, `Features/Catalog/Actions/*`, `Features/Enrollment/Actions/*`, `Features/Attribution/Actions/*`, `Features/Ledger/Actions/*`, `Features/Postbacks/Actions/*`
 - Feature APIs: `SitesApi`, `CatalogApi`, `EnrollmentApi`, `AttributionApi`, `LedgerApi`, `PostbacksApi`
 - Queries: `OfferDiscoveryQuery`, `OfferMetricsQuery`, `CreatorCommercialSummaryQuery`, `LedgerReconciliationQuery`, `MerchantReceivablesQuery`, `ResolveLegOwnerQuery`, `ApplicationStatusQuery`

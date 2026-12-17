@@ -35,6 +35,10 @@ use OwenIt\Auditing\Contracts\Auditable;
  * @property string|null $link_id
  * @property string $offer_id
  * @property PayoutOperator $payout_operator
+ * @property string|null $agreement_id
+ * @property int|null $agreement_version
+ * @property string|null $settlement_responsibility
+ * @property int $payment_terms_days
  * @property string|null $managed_program_id
  * @property string|null $participation_grant_id
  * @property CarbonImmutable|null $participation_accepted_at
@@ -122,6 +126,10 @@ class NetworkConversionLeg extends Model implements Auditable
         'redemption_reference',
         'offer_id',
         'payout_operator',
+        'agreement_id',
+        'agreement_version',
+        'settlement_responsibility',
+        'payment_terms_days',
         'managed_program_id',
         'participation_grant_id',
         'participation_accepted_at',
@@ -221,7 +229,11 @@ class NetworkConversionLeg extends Model implements Auditable
                 throw new LogicException('Finalized native attribution evidence is immutable.');
             }
 
-            if ($leg->isDirty(['payout_operator', 'participation_grant_id', 'canonical_tracking_link_id', 'local_order_id', 'source_event_key', 'verified_click_id', 'verified_clicked_at', 'canonical_promotion_code_id', 'redemption_evidence_key', 'redemption_reference'])) {
+            $originalAgreement = $leg->getOriginal('agreement_id');
+            $confirmingAgreement = $originalAgreement === null && $leg->getOriginal('status') === LegStatus::Provisional && in_array($leg->status, [LegStatus::Pending, LegStatus::Posted], true);
+
+            if ($leg->isDirty(['payout_operator', 'participation_grant_id', 'canonical_tracking_link_id', 'local_order_id', 'source_event_key', 'verified_click_id', 'verified_clicked_at', 'canonical_promotion_code_id', 'redemption_evidence_key', 'redemption_reference'])
+                || (! $confirmingAgreement && $leg->isDirty(['agreement_id', 'agreement_version', 'settlement_responsibility', 'payment_terms_days']))) {
                 throw new LogicException('A conversion cannot change its payout operator, order binding or canonical promotion evidence.');
             }
 
@@ -259,6 +271,8 @@ class NetworkConversionLeg extends Model implements Auditable
             'tier_min_volume_minor' => 'integer',
             'status' => LegStatus::class,
             'payout_operator' => PayoutOperator::class,
+            'agreement_version' => 'integer',
+            'payment_terms_days' => 'integer',
             'metadata' => 'array',
             'occurred_at' => 'immutable_datetime',
             'participation_accepted_at' => 'immutable_datetime',
@@ -306,6 +320,10 @@ class NetworkConversionLeg extends Model implements Auditable
             redemptionReference: $this->redemption_reference,
             offerId: (string) $this->offer_id,
             payoutOperator: $this->payout_operator,
+            agreementId: $this->agreement_id,
+            agreementVersion: $this->agreement_version,
+            settlementResponsibility: $this->settlement_responsibility,
+            paymentTermsDays: (int) $this->payment_terms_days,
             managedProgramId: $this->managed_program_id,
             participationGrantId: $this->participation_grant_id,
             participationAcceptedAt: $this->participation_accepted_at,

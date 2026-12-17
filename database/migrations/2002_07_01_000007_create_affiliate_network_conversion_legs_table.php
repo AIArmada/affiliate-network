@@ -26,6 +26,10 @@ return new class extends Migration
             $table->string('redemption_reference', 120)->nullable();
             $table->foreignUuid('offer_id')->index();
             $table->string('payout_operator', 32)->default('host-manual');
+            $table->foreignUuid('agreement_id')->nullable()->index();
+            $table->unsignedInteger('agreement_version')->nullable();
+            $table->string('settlement_responsibility', 32)->nullable();
+            $table->unsignedSmallInteger('payment_terms_days')->default(0);
             $table->uuid('managed_program_id')->nullable()->index();
             $table->uuid('participation_grant_id')->nullable()->index();
             $table->timestampTz('participation_accepted_at')->nullable();

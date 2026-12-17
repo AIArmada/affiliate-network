@@ -22,6 +22,7 @@ final class FulfillConversionLeg
         private readonly SitesApi $sites,
         private readonly ResolveLegOwnerQuery $owners,
         private readonly PropagateLedgerAdjustment $propagation,
+        private readonly ReserveConversionFunding $funding,
     ) {}
 
     public function execute(string $legId, ?string $reference = null): NetworkConversionLeg
@@ -72,6 +73,7 @@ final class FulfillConversionLeg
             $this->persistOutcome($leg, $result);
 
             if ($leg->fulfilled_at !== null) {
+                $this->funding->consume((string) $leg->getKey(), spl_object_id($leg->getConnection()));
                 $this->fulfillAdjustments($leg);
             }
 

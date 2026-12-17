@@ -118,5 +118,9 @@ final readonly class PropagateLedgerAdjustment
         ])->save()) {
             throw new RuntimeException('Adjustment fulfillment receipt persistence was cancelled.');
         }
+
+        if ($adjustment->commission_minor > 0) {
+            app(ReserveConversionFunding::class)->consume((string) $adjustment->getKey(), spl_object_id($adjustment->getConnection()));
+        }
     }
 }

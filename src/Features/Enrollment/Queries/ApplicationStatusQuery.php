@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Features\Enrollment\Queries;
 
 use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
+use AIArmada\AffiliateNetwork\Data\AgreementStatus;
 use AIArmada\AffiliateNetwork\Data\ApplicationStatus;
 use AIArmada\AffiliateNetwork\Data\OfferVisibility;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
-use AIArmada\AffiliateNetwork\Features\Enrollment\Api\DealRateOverride;
+use AIArmada\AffiliateNetwork\Features\Enrollment\Api\AgreementTerms;
+use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferAgreement;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferApplication;
-use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferDeal;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use AIArmada\CommerceSupport\Support\OwnerScopeConfigFactory;
 use Carbon\CarbonImmutable;
@@ -160,45 +161,48 @@ final class ApplicationStatusQuery
             ->all();
     }
 
-    public function activeDealFor(string $offerId, string $affiliateId, ?CarbonImmutable $at = null): ?DealRateOverride
+    public function activeAgreementFor(string $offerId, string $affiliateId, ?CarbonImmutable $at = null): ?AgreementTerms
     {
-        return $this->resolveDeal(AffiliateOfferDeal::query(), $offerId, $affiliateId, $at ?? CarbonImmutable::now());
+        return $this->resolveAgreement(AffiliateOfferAgreement::query(), $offerId, $affiliateId, $at ?? CarbonImmutable::now());
     }
 
-    public function lockedDealForAcceptance(string $offerId, string $affiliateId, CarbonImmutable $at, int $connectionIdentity): ?DealRateOverride
+    public function lockedAgreementForAcceptance(string $offerId, string $affiliateId, CarbonImmutable $at, int $connectionIdentity): ?AgreementTerms
     {
-        $query = AffiliateOfferDeal::query()->withoutOwnerScope();
+        $query = AffiliateOfferAgreement::query()->withoutOwnerScope();
         $connection = $query->getModel()->getConnection();
 
         if (spl_object_id($connection) !== $connectionIdentity || $connection->transactionLevel() === 0) {
-            throw new LogicException('Commercial deal resolution requires a shared active transaction.');
+            throw new LogicException('Commercial agreement resolution requires a shared active transaction.');
         }
 
-        return $this->resolveDeal($query->sharedLock(), $offerId, $affiliateId, $at);
+        return $this->resolveAgreement($query->sharedLock(), $offerId, $affiliateId, $at);
     }
 
-    /** @param Builder<AffiliateOfferDeal> $query */
-    private function resolveDeal(Builder $query, string $offerId, string $affiliateId, CarbonImmutable $at): ?DealRateOverride
+    /** @param Builder<AffiliateOfferAgreement> $query */
+    private function resolveAgreement(Builder $query, string $offerId, string $affiliateId, CarbonImmutable $at): ?AgreementTerms
     {
-        $deals = $query
+        $agreements = $query
             ->where('offer_id', $offerId)
             ->where('affiliate_id', $affiliateId)
-            ->where('is_active', true)
+            ->whereNotIn('status', [AgreementStatus::Proposed->value, AgreementStatus::Rejected->value])
+            ->orderByDesc('version')
             ->get();
 
-        $match = null;
+        foreach ($agreements as $agreement) {
+            $start = $agreement->effectiveStart();
 
-        foreach ($deals as $deal) {
-            if (! $deal->isActiveAt($at)) {
+            if ($start === null || $start->gt($at)) {
                 continue;
             }
 
-            if ($match === null || ($deal->starts_at !== null && ($match->starts_at === null || $deal->starts_at->gt($match->starts_at)))) {
-                $match = $deal;
+            if ($agreement->wasCancelledBeforeStart()) {
+                continue;
             }
+
+            return $agreement->isEffectiveAt($at) ? $agreement->toTerms() : null;
         }
 
-        return $match?->toOverride();
+        return null;
     }
 
     public function averageApprovalHoursForOffer(string $offerId, CarbonImmutable $since): ?float

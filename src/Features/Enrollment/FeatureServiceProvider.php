@@ -11,8 +11,8 @@ use AIArmada\AffiliateNetwork\Features\Enrollment\Api\ApplicationSignalReader;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\EnrollmentApi;
 use AIArmada\AffiliateNetwork\Features\Enrollment\EntryPoints\Listeners\NotifyApplicationApproved;
 use AIArmada\AffiliateNetwork\Features\Enrollment\EntryPoints\Listeners\NotifyApplicationSubmitted;
+use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferAgreement;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferApplication;
-use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferDeal;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferInvitation;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Queries\EloquentEnrollmentApi;
 use Illuminate\Support\Facades\Event;
@@ -31,7 +31,7 @@ final class FeatureServiceProvider extends ServiceProvider
         config([
             'affiliate-network.models.offer_application' => AffiliateOfferApplication::class,
             'affiliate-network.models.offer_invitation' => AffiliateOfferInvitation::class,
-            'affiliate-network.models.offer_deal' => AffiliateOfferDeal::class,
+            'affiliate-network.models.offer_agreement' => AffiliateOfferAgreement::class,
         ]);
     }
 

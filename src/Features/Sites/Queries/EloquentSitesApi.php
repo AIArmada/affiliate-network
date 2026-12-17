@@ -10,7 +10,9 @@ use AIArmada\AffiliateNetwork\Features\Sites\Actions\AdjustMerchantPrepaidBalanc
 use AIArmada\AffiliateNetwork\Features\Sites\Actions\RecordSiteSyncStatus;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SiteRecord;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
+use AIArmada\AffiliateNetwork\Features\Sites\Models\AffiliateSite;
 use LogicException;
+use RuntimeException;
 
 final class EloquentSitesApi implements SitesApi
 {
@@ -57,14 +59,55 @@ final class EloquentSitesApi implements SitesApi
         return $this->lookup->findByIdUnscoped($siteId)?->matchesCatalogToken($token) ?? false;
     }
 
-    public function recordSyncStatus(string $siteId, SiteSyncStatus $status): void
+    public function recordSyncStatus(string $siteId, SiteSyncStatus $status, bool $siteWide = true): void
     {
-        $this->recordSyncStatus->execute($siteId, $status);
+        $this->recordSyncStatus->execute($siteId, $status, $siteWide);
+    }
+
+    public function beginSyncGeneration(string $siteId): int
+    {
+        return (new AffiliateSite)->getConnection()->transaction(function () use ($siteId): int {
+            $site = AffiliateSite::query()->withoutGlobalScopes()->whereKey($siteId)->lockForUpdate()->firstOrFail();
+            $generation = (int) $site->sync_generation + 1;
+
+            if (! $site->forceFill(['sync_generation' => $generation])->save()) {
+                throw new RuntimeException('Catalog sync generation persistence was cancelled.');
+            }
+
+            return $generation;
+        });
+    }
+
+    public function assertSyncGeneration(string $siteId, int $generation, int $connectionIdentity): void
+    {
+        $query = AffiliateSite::query()->withoutGlobalScopes();
+        $connection = $query->getConnection();
+
+        if (spl_object_id($connection) !== $connectionIdentity || $connection->transactionLevel() === 0) {
+            throw new RuntimeException('Catalog sync fencing requires a shared active transaction.');
+        }
+
+        $current = $query->whereKey($siteId)->lockForUpdate()->firstOrFail();
+
+        if ((int) $current->sync_generation !== $generation) {
+            throw new RuntimeException('Stale catalog snapshot superseded by a newer sync generation.');
+        }
     }
 
     public function adjustPrepaidBalance(string $siteId, int $deltaMinor): int
     {
         return $this->adjustPrepaidBalance->execute($siteId, $deltaMinor);
+    }
+
+    public function setFundingCurrency(string $siteId, string $currency): void
+    {
+        AffiliateSite::query()->withoutGlobalScopes()->whereKey($siteId)->update(['budget_currency' => mb_strtoupper($currency)]);
+    }
+
+    /** @return list<SiteRecord> */
+    public function listAllUnscoped(): array
+    {
+        return array_values(AffiliateSite::query()->withoutGlobalScopes()->orderBy('id')->get()->map(static fn (AffiliateSite $site): SiteRecord => $site->toRecord())->all());
     }
 
     public function countVerifiedSitesUnscoped(): int

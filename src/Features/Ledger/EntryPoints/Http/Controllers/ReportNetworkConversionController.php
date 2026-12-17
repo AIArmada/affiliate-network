@@ -18,6 +18,7 @@ use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferCouponRecord;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferLinkRecord;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
+use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordIntegrationSignal;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordNetworkConversion;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\LedgerApi;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SiteRecord;
@@ -38,6 +39,7 @@ final class ReportNetworkConversionController extends Controller
         LedgerApi $ledger,
         RecordNetworkConversion $recordConversion,
         ProgramAttributionAuthority $authority,
+        RecordIntegrationSignal $signals,
     ): JsonResponse {
         $siteIdentifier = $request->input('site');
         $site = is_string($siteIdentifier) && mb_trim($siteIdentifier) !== ''
@@ -174,6 +176,8 @@ final class ReportNetworkConversionController extends Controller
                 || $existing->redemptionReference !== ($validated['redemption_reference'] ?? null)
                 || $existing->verifiedClickId !== ($validated['network_click_id'] ?? null)
                 || ($existing->status !== LegStatus::Superseded && ! ExternalCommissionOutcome::matchesRecorded($existing->metadata['external_commission_outcome'] ?? null, $externalCommission))) {
+                $signals->execute($site->id, 'request', 'failed', 'report:conflict');
+
                 return response()->json(['message' => 'Commercial event already has different recorded terms.'], 409);
             }
 
@@ -190,20 +194,30 @@ final class ReportNetworkConversionController extends Controller
                         $validated['redemption_reference'] ?? null,
                     );
                 } catch (CommercialEventConflict $exception) {
+                    $signals->execute($site->id, 'request', 'failed', 'report:conflict');
+
                     return response()->json(['message' => $exception->getMessage()], 409);
                 } catch (InvalidArgumentException $exception) {
+                    $signals->execute($site->id, 'request', 'failed', 'report:invalid');
+
                     return response()->json(['message' => $exception->getMessage()], 422);
                 }
 
                 if ($source->localOrderId !== $existing->localOrderId || $existing->status === LegStatus::Provisional) {
+                    $signals->execute($site->id, 'request', 'failed', 'report:conflict');
+
                     return response()->json(['message' => 'Native order correlation is unverified or its attribution is not finalized.'], 409);
                 }
 
                 if ($existing->localOrderId !== null && ! $source->matchesNativeAttribution($existing)) {
+                    $signals->execute($site->id, 'request', 'failed', 'report:conflict');
+
                     return response()->json(['message' => 'Verified event conflicts with finalized native attribution evidence.'], 409);
                 }
 
                 if ($existing->localOrderId === null && ! $source->matchesRecorded($existing->metadata['source_event_evidence'] ?? null)) {
+                    $signals->execute($site->id, 'request', 'failed', 'report:conflict');
+
                     return response()->json(['message' => 'Managed source event evidence conflicts with the recorded conversion.'], 409);
                 }
             }
@@ -305,6 +319,8 @@ final class ReportNetworkConversionController extends Controller
                         || $local->revenueMinor !== (int) $validated['revenue_minor']
                         || $local->revenueCurrency !== $currency || ! $local->occurredAt?->equalTo($occurredAt)
                         || ! $sourceEvidence->matchesNativeAttribution($local)) {
+                        $signals->execute($site->id, 'request', 'failed', 'report:conflict');
+
                         return response()->json(['message' => 'Native order attribution is pending or conflicts with the verified commercial event.'], 409);
                     }
 
@@ -322,14 +338,20 @@ final class ReportNetworkConversionController extends Controller
                 $offer->managedProgramId !== null,
             );
         } catch (CommercialEventConflict $exception) {
+            $signals->execute($site->id, 'request', 'failed', 'report:conflict');
+
             return response()->json(['message' => $exception->getMessage()], 409);
         } catch (InvalidArgumentException $exception) {
+            $signals->execute($site->id, 'request', 'failed', 'report:invalid');
+
             return response()->json(['message' => $exception->getMessage()], 422);
         }
 
         $status = $decision['attribution_winner'] === 'engine' ? LegStatus::Superseded : LegStatus::Posted;
 
         if ($status !== LegStatus::Superseded && $offer->managedProgramId === null && $externalCommission === null) {
+            $signals->execute($site->id, 'request', 'failed', 'report:missing_external_commission');
+
             return response()->json(['message' => 'External programs require a commission amount, currency and merchant evidence reference.'], 422);
         }
 
@@ -359,16 +381,28 @@ final class ReportNetworkConversionController extends Controller
                 sourceEvidence: $sourceEvidence,
                 authenticatedSiteId: $site->id,
             );
+        } catch (CommercialEventConflict $exception) {
+            $signals->execute($site->id, 'request', 'failed', 'report:conflict');
+
+            return response()->json(['message' => $exception->getMessage()], 409);
         } catch (AffiliateProfileRequired $exception) {
+            $signals->execute($site->id, 'request', 'failed', 'report:affiliate_profile_required');
+
             return response()->json([
                 'error' => 'affiliate_profile_required',
                 'message' => $exception->getMessage(),
             ], 422);
         } catch (InvalidArgumentException $exception) {
+            $signals->execute($site->id, 'request', 'failed', 'report:invalid');
+
             return response()->json(['message' => $exception->getMessage()], 409);
         } catch (CapExceededException | RestrictionViolatedException $exception) {
+            $signals->execute($site->id, 'request', 'failed', 'report:cap_or_restriction');
+
             return response()->json(['message' => $exception->getMessage()], 422);
         }
+
+        $signals->execute($site->id, 'request', 'success', 'report:success');
 
         return response()->json([
             'ok' => true,

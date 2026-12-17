@@ -16,6 +16,7 @@ use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLegOwnerQuery;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -223,6 +224,7 @@ final class AdjustConversionLeg
             $deltaPayout = $deltaCommission - $deltaFee;
             $occurredAt = $sourceCorrection?->occurredAt->startOfSecond() ?? $externalService?->occurredAt->startOfSecond() ?? CarbonImmutable::now();
 
+            $adjustmentId = (string) Str::uuid7();
             $this->funding->adjust(
                 $original->offer_id,
                 $original->site_id ?? throw new InvalidArgumentException('Commercial adjustment requires a merchant site.'),
@@ -231,9 +233,12 @@ final class AdjustConversionLeg
                 $original->commission_currency,
                 $occurredAt,
                 spl_object_id($connection),
+                (string) $original->getKey(),
+                $adjustmentReference,
+                $adjustmentId,
             );
 
-            $adjustment = NetworkConversionLeg::create([
+            $adjustmentAttributes = [
                 'link_id' => $original->link_id,
                 'canonical_tracking_link_id' => $original->canonical_tracking_link_id,
                 'verified_click_id' => $original->verified_click_id,
@@ -281,9 +286,11 @@ final class AdjustConversionLeg
                     'external_service_evidence' => $externalService?->audit(),
                 ],
                 'occurred_at' => $occurredAt,
-            ]);
+            ];
+            $adjustment = new NetworkConversionLeg($adjustmentAttributes);
+            $adjustment->id = $adjustmentId;
 
-            if (! $adjustment->exists) {
+            if (! $adjustment->save()) {
                 throw new RuntimeException('Conversion adjustment creation was cancelled.');
             }
 

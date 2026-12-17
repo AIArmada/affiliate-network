@@ -68,8 +68,8 @@ called from catalog sync.
 | `InviteAffiliateToOffer` | `execute(string $offerId, ?string $affiliateId = null, ?string $invitedBy = null, ?CarbonImmutable $expiresAt = null, bool $autoApprove = true, array $metadata = []): AffiliateOfferInvitation` |
 | `AcceptOfferInvitation` | `execute(string $token, string $affiliateId, ?string $reason = null): AffiliateOfferApplication` |
 | `RevokeOfferInvitation` | `execute(AffiliateOfferInvitation $invitation): AffiliateOfferInvitation` |
-| `UpsertOfferDeal` | `execute(string $offerId, string $affiliateId, array $data): AffiliateOfferDeal` |
-| `RevokeOfferDeal` | `execute(AffiliateOfferDeal $deal): AffiliateOfferDeal` |
+| `ProposeOfferAgreement` | `execute(string $offerId, string $affiliateId, array $data): AffiliateOfferAgreement` |
+| `TerminateOfferAgreement/RejectOfferAgreement` | `execute(AffiliateOfferAgreement $deal): AffiliateOfferAgreement` |
 | `DeleteOfferEnrollments` | `execute(string $offerId): void` |
 
 `ApplyToOffer` takes an affiliate **id string**, not a model. It dispatches
@@ -142,7 +142,7 @@ Adjustments reserve or release merchant prepaid funding in the same transaction 
 | `LedgerReconciliationQuery` | `reconcileLink(string $linkId): array`; `reconcileOffer(string $offerId): array`; `computeCounters(string $linkId): array` |
 | `MerchantReceivablesQuery` | `execute(): array` |
 | `ResolveLegOwnerQuery` | `forLeg(NetworkConversionLeg $leg): ?Model` |
-| `ApplicationStatusQuery` | `isApprovedForOffer`, `isApprovedForOfferUnscoped`, `hasAppliedForOffer`, `applicationStatusForOffer`, `applicationStatusMap`, `approvedOfferIds`, `activeDealFor`, `averageApprovalHoursForOffer` |
+| `ApplicationStatusQuery` | `isApprovedForOffer`, `isApprovedForOfferUnscoped`, `hasAppliedForOffer`, `applicationStatusForOffer`, `applicationStatusMap`, `approvedOfferIds`, `activeAgreementFor`, `averageApprovalHoursForOffer` |
 | `ApplyToOffer` reads through `CatalogApi`/`SitesApi` — no direct model queries |
 | `CreativePayloadQuery` | `execute(string $creativeId, string $linkId): array` |
 | `LinkStatsQuery` | `execute(string $linkId): array` |
@@ -185,7 +185,7 @@ use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 `hasAppliedForOffer(...)`, `applicationStatusForOffer(...): ?ApplicationStatus`,
 `applicationStatusMap(string $affiliateId, array $offerIds): array`,
 `approvedOfferIds(string $affiliateId, int $limit = 500): array`,
-`activeDealFor(string $offerId, string $affiliateId, ?CarbonImmutable $at = null): ?DealRateOverride`,
+`activeAgreementFor(string $offerId, string $affiliateId, ?CarbonImmutable $at = null): ?AgreementTerms`,
 `deleteForOffer(string): void`, `averageApprovalHoursForOffer(string, CarbonImmutable): ?float`.
 
 ### AttributionApi
@@ -279,7 +279,7 @@ are dispatched through `NotificationDispatcher` when
 
 There are no aliases or compatibility shims. Update imports directly.
 
-`UpsertOfferDeal` serializes concurrent submissions on the owning offer row, including when no active deal exists. The offer and deal must share the same database connection. Existing dated deal records are not collapsed or constrained by a new uniqueness policy.
+`ProposeOfferAgreement` serializes concurrent submissions on the owning offer row, including when no active deal exists. The offer and deal must share the same database connection. Existing dated deal records are not collapsed or constrained by a new uniqueness policy.
 
 Payout operator is an explicit offer setting (`host-manual` or `affiliate-ledger`), copied onto each financial leg and inherited by adjustments and reversals. Changing an offer affects new obligations only. Local managed catalog sync selects `affiliate-ledger`; external catalog sync selects `host-manual`. Merely enabling the Affiliates integration does not change an existing obligation's operator. A selected but unavailable ledger fails closed. Fulfillment receipts record a handoff or operator evidence, not independent confirmation of cash payment.
 

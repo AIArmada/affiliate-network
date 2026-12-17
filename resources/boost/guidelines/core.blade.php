@@ -9,7 +9,7 @@
 | --- | --- |
 | `Sites` | `affiliate_network_sites` — verification, catalog tokens, prepaid balance |
 | `Catalog` | `affiliate_network_{offers,offer_categories,offer_creatives}` — offers, creatives, sync, discovery, metrics |
-| `Enrollment` | `affiliate_network_{offer_applications,offer_invitations,offer_deals}` — applications, invitations, deals |
+| `Enrollment` | `affiliate_network_{offer_applications,offer_invitations,offer_agreements}` — applications, invitations, deals |
 | `Attribution` | `affiliate_network_{offer_links,offer_coupons}` — links, coupons, counters |
 | `Ledger` | `affiliate_network_{conversion_legs,merchant_statements}` — legs, caps, locking, statements |
 | `Postbacks` | `affiliate_network_{creator_postbacks,postback_deliveries}` — creator webhooks |

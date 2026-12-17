@@ -9,8 +9,8 @@ use AIArmada\AffiliateNetwork\Data\ApplicationStatus;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Actions\DeleteOfferEnrollments;
+use AIArmada\AffiliateNetwork\Features\Enrollment\Api\AgreementTerms;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\ApplicationSignalReader;
-use AIArmada\AffiliateNetwork\Features\Enrollment\Api\DealRateOverride;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\EnrollmentApi;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\RecentApplication;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferApplication;
@@ -66,14 +66,14 @@ final class EloquentEnrollmentApi implements ApplicationSignalReader, Enrollment
         return $this->query->approvedOfferIds($affiliateId, $limit);
     }
 
-    public function activeDealFor(string $offerId, string $affiliateId, ?CarbonImmutable $at = null): ?DealRateOverride
+    public function activeAgreementFor(string $offerId, string $affiliateId, ?CarbonImmutable $at = null): ?AgreementTerms
     {
-        return $this->query->activeDealFor($offerId, $affiliateId, $at);
+        return $this->query->activeAgreementFor($offerId, $affiliateId, $at);
     }
 
-    public function lockedDealForAcceptance(string $offerId, string $affiliateId, CarbonImmutable $at, int $connectionIdentity): ?DealRateOverride
+    public function lockedAgreementForAcceptance(string $offerId, string $affiliateId, CarbonImmutable $at, int $connectionIdentity): ?AgreementTerms
     {
-        return $this->query->lockedDealForAcceptance($offerId, $affiliateId, $at, $connectionIdentity);
+        return $this->query->lockedAgreementForAcceptance($offerId, $affiliateId, $at, $connectionIdentity);
     }
 
     public function deleteForOffer(string $offerId): void

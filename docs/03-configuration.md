@@ -27,7 +27,7 @@ $tables = [
     'offer_creatives' => $tablePrefix . 'offer_creatives',
     'offer_applications' => $tablePrefix . 'offer_applications',
     'offer_invitations' => $tablePrefix . 'offer_invitations',
-    'offer_deals' => $tablePrefix . 'offer_deals',
+    'offer_agreements' => $tablePrefix . 'offer_agreements',
     'offer_coupons' => $tablePrefix . 'offer_coupons',
     'offer_links' => $tablePrefix . 'offer_links',
     'conversion_legs' => $tablePrefix . 'conversion_legs',
@@ -106,6 +106,20 @@ return [
         'enabled' => env('AFFILIATE_NETWORK_SYNC_ENABLED', true),
         'max_subjects' => env('AFFILIATE_NETWORK_SYNC_MAX_SUBJECTS', 500),
         'max_programs' => env('AFFILIATE_NETWORK_SYNC_MAX_PROGRAMS', 100),
+        'max_pages' => env('AFFILIATE_NETWORK_SYNC_MAX_PAGES', 100),
+        'page_size' => env('AFFILIATE_NETWORK_SYNC_PAGE_SIZE', 100),
+        'stale_after_hours' => env('AFFILIATE_NETWORK_SYNC_STALE_AFTER_HOURS', 48),
+        'verify_destinations' => env('AFFILIATE_NETWORK_SYNC_VERIFY_DESTINATIONS', true),
+    ],
+
+    'funding' => [
+        'block_new_commitments_when_overdue' => env('AFFILIATE_NETWORK_BLOCK_NEW_COMMITMENTS_WHEN_OVERDUE', true),
+        'low_balance_threshold_minor' => env('AFFILIATE_NETWORK_LOW_BALANCE_THRESHOLD_MINOR', 0),
+    ],
+
+    'health' => [
+        'failure_threshold' => env('AFFILIATE_NETWORK_HEALTH_FAILURE_THRESHOLD', 3),
+        'inactivity_hours' => env('AFFILIATE_NETWORK_HEALTH_INACTIVITY_HOURS', 168),
     ],
 
     'postbacks' => [
@@ -141,7 +155,7 @@ return [
 | `tables` | Map of the 13 logical table keys to physical names | see above |
 
 The 13 `tables` keys are: `sites`, `offers`, `offer_categories`,
-`offer_creatives`, `offer_applications`, `offer_invitations`, `offer_deals`,
+`offer_creatives`, `offer_applications`, `offer_invitations`, `offer_agreements`,
 `offer_coupons`, `offer_links`, `conversion_legs`, `creator_postbacks`,
 `postback_deliveries`, `merchant_statements`.
 
@@ -159,7 +173,7 @@ Each native feature service provider registers its internal relation keys:
 | `models.offer_creative` | Catalog feature | `AffiliateOfferCreative` |
 | `models.offer_application` | Enrollment feature | `AffiliateOfferApplication` |
 | `models.offer_invitation` | Enrollment feature | `AffiliateOfferInvitation` |
-| `models.offer_deal` | Enrollment feature | `AffiliateOfferDeal` |
+| `models.offer_agreement` | Enrollment feature | `AffiliateOfferAgreement` |
 | `models.offer_link` | Attribution feature | `AffiliateOfferLink` |
 | `models.offer_coupon` | Attribution feature | `AffiliateOfferCoupon` |
 | `models.conversion_leg` | Ledger feature | `NetworkConversionLeg` |
@@ -315,3 +329,20 @@ response bodies. This validation cannot be disabled through configuration
 
 - The default network fee is `0`; the network ships rate-agnostic until operators set a take-rate.
 - The default locking window is `0`; posted conversions fulfil immediately unless configured.
+
+
+### Catalog sync integrity (N1)
+
+`sync.page_size` and `sync.max_pages` bound paginated catalog reads; `sync.max_subjects` and `sync.max_programs` remain run caps that mark a sync partial when reached with remaining pages. `sync.stale_after_hours` drives `isCatalogStale()` using `last_successful_sync_at`, which only advances on a site-wide complete successful sync. `sync.verify_destinations` enables bounded SSRF-guarded remote destination health checks. Incomplete, truncated, duplicate-identity, revision-conflicting or failed snapshots never archive offers; only removed mirrored offers are archived on a complete clean snapshot and restored if they return. Manual-locked offers are never archived by catalog sync.
+
+### Versioned commercial agreements (N2)
+
+`offer_agreements` stores immutable version rows with proposal, acceptance, supersession, rejection, termination and renewal lifecycle. Each proposal/acceptance requires an explicit actor reference validated through the bound `CommercialAgreementAuthorizer` contract; the package default denies all calls. Managed offers reject commission rate overrides and keep rates in Affiliates while versioning network fee, settlement operator/responsibility and payment terms. Conversion legs snapshot `agreement_id`, `agreement_version`, `settlement_responsibility` and `payment_terms_days`.
+
+### Merchant funding and settlement controls (N3)
+
+`funding.block_new_commitments_when_overdue` blocks new commission reservations for sites with `new_commitments_blocked_at` or overdue issued statements while leaving existing earned obligations fulfillable, reversible and payable. `funding.low_balance_threshold_minor` controls low funding alerts. Sites support `exposure_limit_minor` for postpaid exposure enforcement. Funding movements and reservations are immutable history; deposits require a bound `MerchantFundingVerifier` returning independent evidence.
+
+### Integration health (N5)
+
+`health.failure_threshold` sets failed-request notification sensitivity; `health.inactivity_hours` sets the inactivity observation window. Internal health checks and merchant authenticated `/integration/test-events` test events use isolated `integration_health_signals` rows only, never conversion legs, funding, events or payout calls; they are explicitly labelled non-genuine test evidence and do not clear genuine merchant activity inactivity.
