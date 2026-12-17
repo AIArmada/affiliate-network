@@ -67,7 +67,7 @@ final class ConfirmConversionLeg
 
             $lockingDays = $this->lockingDays($offer?->lockingDays, $site?->defaultLockingDays);
             $occurredAt = $locked->occurred_at ?? CarbonImmutable::now();
-            unset($decisionMetadata['local_attribution_evidence'], $decisionMetadata['source_event_evidence'], $decisionMetadata['source_correction_evidence'], $decisionMetadata['managed_commission_schedule'], $decisionMetadata['external_commission_outcome'], $decisionMetadata['external_service_evidence'], $decisionMetadata['fulfilled'], $decisionMetadata['unfulfillable'], $decisionMetadata['reconciliation_required'], $decisionMetadata['adjustment_reference'], $decisionMetadata['adjustment_reason'], $decisionMetadata['reverses_id'], $decisionMetadata['superseded_reason'], $decisionMetadata['attribution_policy_rejection']);
+            unset($decisionMetadata['local_attribution_evidence'], $decisionMetadata['source_event_evidence'], $decisionMetadata['source_correction_evidence'], $decisionMetadata['managed_commission_schedule'], $decisionMetadata['managed_pricing_facts_hash'], $decisionMetadata['managed_pricing_context'], $decisionMetadata['external_commission_outcome'], $decisionMetadata['external_service_evidence'], $decisionMetadata['fulfilled'], $decisionMetadata['unfulfillable'], $decisionMetadata['reconciliation_required'], $decisionMetadata['adjustment_reference'], $decisionMetadata['adjustment_reason'], $decisionMetadata['reverses_id'], $decisionMetadata['superseded_reason'], $decisionMetadata['attribution_policy_rejection']);
             $metadata = array_merge($locked->metadata ?? [], $decisionMetadata);
 
             if ($offer === null || $offer->managedProgramId !== $locked->managed_program_id || $offer->siteId !== $siteId || $offer->payoutOperator !== $locked->payout_operator) {
@@ -81,6 +81,12 @@ final class ConfirmConversionLeg
 
                 $decision = app(ResolveLocalOrderLeg::class)->assertDecision($order, $locked, 'network');
                 $metadata = array_merge($metadata, $decision);
+                $pricingFacts = app(ResolveLocalOrderLeg::class)->pricingFacts($order);
+                $recordedFactsHash = $locked->metadata['managed_pricing_facts_hash'] ?? null;
+
+                if (! is_string($recordedFactsHash) || ! hash_equals($recordedFactsHash, app(ResolveLocalOrderLeg::class)->pricingFactsHash($pricingFacts))) {
+                    throw new CommercialEventConflict('Managed provisional confirmation pricing facts do not match the recorded order facts.');
+                }
 
                 if ($site === null) {
                     throw new InvalidArgumentException('Managed conversion requires a merchant site.');
@@ -97,6 +103,7 @@ final class ConfirmConversionLeg
                         $occurredAt,
                         true,
                         spl_object_id($connection),
+                        $pricingFacts,
                     );
                 } catch (ProgramPolicyAcceptanceRequired $exception) {
                     $metadata = array_merge($metadata, [
@@ -128,6 +135,7 @@ final class ConfirmConversionLeg
                 }
 
                 $metadata['managed_commission_schedule'] = $allocation['schedule'];
+                $metadata['managed_pricing_context'] = $allocation['pricingContext'];
                 $metadata['commercial_agreement'] = $allocation['agreement'];
                 $agreement = is_array($allocation['agreement']) ? $allocation['agreement'] : [];
                 $locked->forceFill([

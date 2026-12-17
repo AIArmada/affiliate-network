@@ -476,6 +476,7 @@ $leg = app(RecordNetworkConversion::class)->execute(
 - A non-empty `externalReference` is required.
 - Idempotent on `(site, reference, event_type)`; matching replays return the existing leg, and conflicting evidence is rejected.
 - Managed offers delegate commission to Affiliates. External offers require an authoritative `ExternalCommissionOutcome`; offer rate, tier and promotion fields are informational, not a calculation engine.
+- For a bound native order, managed commission is priced from the locked order's authoritative line facts (per-line basis with discount/shipping apportionment and policy exclusions) and classification evidence (first/repeat/renewal), exactly as the standalone engine prices the same order; the leg's stored revenue remains the order grand total. Remote verified events carry no line or customer facts, so they price on the verified aggregate revenue. Managed adjustments reprice from the accepted per-line terms stored on the leg.
 - External commission currency must match the agreed commercial currency. Positive commission must match the site's funding currency when configured. Revenue is recorded separately.
 - Network calculates only its contractual fee and the remaining payout.
 - A non-zero locking window turns `Posted` into `Pending` with `locks_at`.

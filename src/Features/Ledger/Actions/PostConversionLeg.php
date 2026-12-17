@@ -397,7 +397,7 @@ final class PostConversionLeg
                 $pricingCurrency = $this->pricingCurrency($offer, $site?->budgetCurrency);
                 $resolvedCurrency = mb_strtoupper((string) ($currency ?? $pricingCurrency ?? config('affiliate-network.currency.default', 'MYR')));
 
-                unset($metadata['local_attribution_evidence'], $metadata['source_event_evidence'], $metadata['source_correction_evidence'], $metadata['managed_commission_schedule'], $metadata['external_commission_outcome'], $metadata['external_service_evidence'], $metadata['fulfilled'], $metadata['unfulfillable'], $metadata['reconciliation_required'], $metadata['adjustment_reference'], $metadata['adjustment_reason'], $metadata['reverses_id'], $metadata['superseded_reason'], $metadata['attribution_policy_rejection']);
+                unset($metadata['local_attribution_evidence'], $metadata['source_event_evidence'], $metadata['source_correction_evidence'], $metadata['managed_commission_schedule'], $metadata['managed_pricing_facts_hash'], $metadata['managed_pricing_context'], $metadata['external_commission_outcome'], $metadata['external_service_evidence'], $metadata['fulfilled'], $metadata['unfulfillable'], $metadata['reconciliation_required'], $metadata['adjustment_reference'], $metadata['adjustment_reason'], $metadata['reverses_id'], $metadata['superseded_reason'], $metadata['attribution_policy_rejection']);
 
                 if ($sourceEvidence !== null) {
                     $metadata['source_event_evidence'] = $sourceEvidence->toArray();
@@ -428,6 +428,8 @@ final class PostConversionLeg
                         throw new InvalidArgumentException('Managed conversion requires a merchant site.');
                     }
 
+                    $pricingFacts = $localOrder !== null ? app(ResolveLocalOrderLeg::class)->pricingFacts($localOrder) : null;
+
                     $allocation = $this->managed->execute(
                         $offer,
                         $site,
@@ -438,6 +440,7 @@ final class PostConversionLeg
                         $occurredAt,
                         in_array($status, [LegStatus::Pending, LegStatus::Posted], true),
                         spl_object_id($connection),
+                        $pricingFacts,
                     );
                     if ($allocation['grantId'] !== $grantId) {
                         throw new InvalidArgumentException('Conversion participation changed during acceptance.');
@@ -448,6 +451,11 @@ final class PostConversionLeg
                     $fee = $allocation['fee'];
                     $payout = $allocation['payout'];
                     $metadata['managed_commission_schedule'] = $allocation['schedule'];
+
+                    if ($pricingFacts !== null) {
+                        $metadata['managed_pricing_facts_hash'] = app(ResolveLocalOrderLeg::class)->pricingFactsHash($pricingFacts);
+                    }
+
                     $metadata['commercial_agreement'] = $allocation['agreement'];
                     $tierRateBp = $tierMinVolume = null;
                 } else {
