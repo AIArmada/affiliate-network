@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Drivers\Affiliates;
 
 use AIArmada\AffiliateNetwork\Contracts\ManagedProgramCommission;
+use AIArmada\AffiliateNetwork\Exceptions\ProgramPolicyAcceptanceRequired;
+use AIArmada\Affiliates\Exceptions\ProgramPolicyAcceptanceRequired as AffiliateProgramPolicyAcceptanceRequired;
 use AIArmada\Affiliates\Features\Commissions\Api\CommissionRuleCalculation;
 use AIArmada\Affiliates\Features\Commissions\Api\CommissionSchedule;
 use AIArmada\Affiliates\Features\Identity\Api\AffiliateProfileReader;
@@ -86,9 +88,13 @@ final readonly class AffiliateManagedProgramCommission implements ManagedProgram
             $context['category_id'] = $subjectKey;
         }
 
-        $result = $commit
-            ? $this->commissions->calculate($affiliateId, $revenueMinor, $context, $occurredAt, $scope)
-            : $this->commissions->quote($affiliateId, $revenueMinor, $context, $occurredAt, $scope);
+        try {
+            $result = $commit
+                ? $this->commissions->calculate($affiliateId, $revenueMinor, $context, $occurredAt, $scope)
+                : $this->commissions->quote($affiliateId, $revenueMinor, $context, $occurredAt, $scope);
+        } catch (AffiliateProgramPolicyAcceptanceRequired $exception) {
+            throw new ProgramPolicyAcceptanceRequired($exception->policyVersionId, $exception->affiliateId);
+        }
 
         $schedule = $result->metadata['schedule'] ?? null;
 

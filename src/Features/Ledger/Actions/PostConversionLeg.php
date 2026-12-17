@@ -397,7 +397,7 @@ final class PostConversionLeg
                 $pricingCurrency = $this->pricingCurrency($offer, $site?->budgetCurrency);
                 $resolvedCurrency = mb_strtoupper((string) ($currency ?? $pricingCurrency ?? config('affiliate-network.currency.default', 'MYR')));
 
-                unset($metadata['local_attribution_evidence'], $metadata['source_event_evidence'], $metadata['source_correction_evidence'], $metadata['managed_commission_schedule'], $metadata['external_commission_outcome'], $metadata['external_service_evidence'], $metadata['fulfilled'], $metadata['unfulfillable'], $metadata['reconciliation_required'], $metadata['adjustment_reference'], $metadata['adjustment_reason'], $metadata['reverses_id'], $metadata['superseded_reason']);
+                unset($metadata['local_attribution_evidence'], $metadata['source_event_evidence'], $metadata['source_correction_evidence'], $metadata['managed_commission_schedule'], $metadata['external_commission_outcome'], $metadata['external_service_evidence'], $metadata['fulfilled'], $metadata['unfulfillable'], $metadata['reconciliation_required'], $metadata['adjustment_reference'], $metadata['adjustment_reason'], $metadata['reverses_id'], $metadata['superseded_reason'], $metadata['attribution_policy_rejection']);
 
                 if ($sourceEvidence !== null) {
                     $metadata['source_event_evidence'] = $sourceEvidence->toArray();
