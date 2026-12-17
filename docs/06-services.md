@@ -123,6 +123,8 @@ result is auto-approved.
 
 Adjustments reserve or release merchant prepaid funding in the same transaction as their ledger companion. Positive adjustments must respect merchant spend and offer payout caps; they do not consume another conversion slot. Monetary cap totals include signed adjustment companions in their posting period but not reversal companions, retaining the existing gross conversion-count policy.
 
+`LockMaturedLegs` locks and automatically fulfills each leg in one transaction: a fulfillment failure rolls that leg back to pending, does not block other matured legs, and the run ends with a `RuntimeException` naming the failed count so schedulers can alert; the next run retries the failed legs. `GenerateMerchantStatement` throws `InvalidArgumentException` when no billable legs exist for the site, currency and period instead of minting an empty statement; the statements command skips such groups.
+
 ### Postbacks
 
 | Action | Signature |

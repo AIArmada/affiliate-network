@@ -12,6 +12,7 @@ use AIArmada\CommerceSupport\Support\OwnerScopeConfigFactory;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
+use InvalidArgumentException;
 
 final class GenerateMerchantStatementsCommand extends Command
 {
@@ -110,13 +111,17 @@ final class GenerateMerchantStatementsCommand extends Command
                     }
                 };
 
-                if ($ownerEnabled) {
-                    OwnerContext::withOwner($owners[$key], $run);
-                } else {
-                    $run();
-                }
+                try {
+                    if ($ownerEnabled) {
+                        OwnerContext::withOwner($owners[$key], $run);
+                    } else {
+                        $run();
+                    }
 
-                $created++;
+                    $created++;
+                } catch (InvalidArgumentException) {
+                    continue;
+                }
             }
         } while ($batch->count() === 500);
 

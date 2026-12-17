@@ -41,7 +41,9 @@ final class AdjustConversionLeg
         bool $remote = false,
         ?string $authorizedSiteId = null,
     ): NetworkConversionLeg {
-        if (mb_trim($adjustmentReference) === '') {
+        $adjustmentReference = mb_trim($adjustmentReference);
+
+        if ($adjustmentReference === '' || mb_strlen($adjustmentReference) > 120) {
             throw new InvalidArgumentException('Adjustments require a non-empty adjustment reference.');
         }
 

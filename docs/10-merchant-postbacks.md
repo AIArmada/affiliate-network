@@ -129,7 +129,7 @@ When fulfilled into merchant books, the canonical source reference is the link I
 prevents collisions between merchants using the same coupon code. The event type
 is preserved across fulfillment and reversal.
 Redeliveries return `duplicate: true` with the original conversion and decision.
-A retry cannot change the winner even if it reports different touch times. Merchant site, external reference and event type identify the commercial event independently of the link or coupon. Conflicting recorded terms (including amount, currency or promotional reference) return `409`.
+A retry cannot change the winner even if it reports different touch times. Merchant site, external reference and event type identify the commercial event independently of the link or coupon. References and event types are trimmed before identification, and a whitespace-only event type uses the `purchase` default. Conflicting recorded terms (including amount, currency, promotional reference and `sub_id` values) return `409`. A genuine duplicate redelivery also re-drives creator postback enqueueing idempotently, so a crash after the original commit does not lose the delivery.
 Reasons: `last_touch` (both touches present, engine won),
 `network_last_touch` (network won on a later touch), `engine_unattributed`
 (independent source confirms no engine attribution for managed offers, or the external authority reports no engine attribution).

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Postbacks\EntryPoints\Jobs;
 
+use AIArmada\AffiliateNetwork\Exceptions\PostbackDeliveryInProgress;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Actions\DeliverCreatorPostback;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -23,12 +24,16 @@ final class DeliverCreatorPostbackJob implements ShouldQueue
     public function __construct(
         public readonly string $deliveryId,
     ) {
-        $this->tries = max(1, (int) config('affiliate-network.creator_postbacks.max_attempts', 3));
+        $this->tries = max(1, (int) config('affiliate-network.creator_postbacks.max_attempts', 3)) + 2;
     }
 
     public function handle(DeliverCreatorPostback $deliver): void
     {
-        $deliver->execute($this->deliveryId);
+        try {
+            $deliver->execute($this->deliveryId);
+        } catch (PostbackDeliveryInProgress $exception) {
+            $this->release($exception->retryAfterSeconds);
+        }
     }
 
     /**

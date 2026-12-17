@@ -162,7 +162,7 @@ final class EloquentLedgerApi implements ConversionSignalReader, LedgerApi
                 $query->where('coupon_code', mb_strtoupper(mb_trim($couponCode)));
             }
         } elseif ($couponCode !== null && $couponCode !== '' && $siteId !== null) {
-            $query->whereNull('link_id')->where('coupon_code', mb_strtoupper(mb_trim($couponCode)));
+            $query->where('coupon_code', mb_strtoupper(mb_trim($couponCode)));
         } elseif ($offerId !== null && $offerId !== '') {
             $query->whereNull('link_id')->whereNull('coupon_code')->where('offer_id', $offerId);
         } else {
@@ -183,7 +183,7 @@ final class EloquentLedgerApi implements ConversionSignalReader, LedgerApi
         $metrics = [];
 
         foreach ($offerIds as $offerId) {
-            $metrics[(string) $offerId] = ['conversions' => 0, 'reversed' => 0, 'revenue_minor' => 0, 'payout_minor' => 0];
+            $metrics[(string) $offerId] = ['conversions' => 0, 'reversed' => 0, 'payout_by_currency' => [], 'revenue_by_currency' => []];
         }
 
         $rows = NetworkConversionLeg::query()
@@ -192,13 +192,14 @@ final class EloquentLedgerApi implements ConversionSignalReader, LedgerApi
             ->where('occurred_at', '>=', $since)
             ->whereIn('status', [LegStatus::Pending, LegStatus::Posted, LegStatus::Reversed])
             ->where(static fn ($query) => $query->whereNull('parent_leg_id')->orWhereNotNull('adjustment_sequence'))
-            ->selectRaw('offer_id, status, COUNT(CASE WHEN parent_leg_id IS NULL THEN 1 END) as conversions, SUM(revenue_minor) as revenue_minor, SUM(payout_minor) as payout_minor')
+            ->selectRaw('offer_id, status, UPPER(commission_currency) as commission_currency, UPPER(revenue_currency) as revenue_currency, COUNT(CASE WHEN parent_leg_id IS NULL THEN 1 END) as conversions, SUM(revenue_minor) as revenue_minor, SUM(payout_minor) as payout_minor')
             ->groupBy('offer_id', 'status')
+            ->groupByRaw('UPPER(commission_currency), UPPER(revenue_currency)')
             ->get();
 
         foreach ($rows as $row) {
             $offerId = (string) $row['offer_id'];
-            $metrics[$offerId] ??= ['conversions' => 0, 'reversed' => 0, 'revenue_minor' => 0, 'payout_minor' => 0];
+            $metrics[$offerId] ??= ['conversions' => 0, 'reversed' => 0, 'payout_by_currency' => [], 'revenue_by_currency' => []];
 
             $count = (int) $row['conversions'];
 
@@ -209,8 +210,12 @@ final class EloquentLedgerApi implements ConversionSignalReader, LedgerApi
             }
 
             $metrics[$offerId]['conversions'] += $count;
-            $metrics[$offerId]['revenue_minor'] += (int) $row['revenue_minor'];
-            $metrics[$offerId]['payout_minor'] += (int) $row['payout_minor'];
+
+            $payoutCurrency = mb_strtoupper((string) ($row['commission_currency'] ?? ''));
+            $metrics[$offerId]['payout_by_currency'][$payoutCurrency] = ($metrics[$offerId]['payout_by_currency'][$payoutCurrency] ?? 0) + (int) $row['payout_minor'];
+
+            $revenueCurrency = $row['revenue_currency'] === null ? '' : mb_strtoupper((string) $row['revenue_currency']);
+            $metrics[$offerId]['revenue_by_currency'][$revenueCurrency] = ($metrics[$offerId]['revenue_by_currency'][$revenueCurrency] ?? 0) + (int) $row['revenue_minor'];
         }
 
         return $metrics;

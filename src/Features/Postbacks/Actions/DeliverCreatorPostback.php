@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Postbacks\Actions;
 use AIArmada\AffiliateNetwork\Contracts\CreatorPostbackTransport;
 use AIArmada\AffiliateNetwork\Data\CreatorPostbackResponse;
 use AIArmada\AffiliateNetwork\Data\PostbackDeliveryStatus;
+use AIArmada\AffiliateNetwork\Exceptions\PostbackDeliveryInProgress;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackDelivery;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackEndpoint;
 use Carbon\CarbonImmutable;
@@ -33,7 +34,7 @@ final readonly class DeliverCreatorPostback
             }
 
             if ($delivery->lease_expires_at?->isFuture()) {
-                throw new RuntimeException('Creator postback delivery is already in progress.');
+                throw new PostbackDeliveryInProgress(max(1, $delivery->lease_expires_at->getTimestamp() - CarbonImmutable::now()->getTimestamp()));
             }
 
             if ((int) $delivery->attempts >= $maxAttempts) {

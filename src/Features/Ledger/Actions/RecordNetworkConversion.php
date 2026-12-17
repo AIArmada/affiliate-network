@@ -8,11 +8,13 @@ use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
 use AIArmada\AffiliateNetwork\Contracts\Fulfillment;
 use AIArmada\AffiliateNetwork\Data\ExternalCommissionOutcome;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
+use AIArmada\AffiliateNetwork\Data\PostbackEventType;
 use AIArmada\AffiliateNetwork\Data\VerifiedManagedEvent;
 use AIArmada\AffiliateNetwork\Data\VerifiedManagedRedemption;
 use AIArmada\AffiliateNetwork\Events\NetworkConversionRecorded;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
+use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
@@ -27,6 +29,7 @@ final class RecordNetworkConversion
         private readonly Fulfillment $fulfillment,
         private readonly FulfillConversionLeg $fulfillConversionLeg,
         private readonly AffiliateIdentityResolver $identities,
+        private readonly ?PostbacksApi $postbacks = null,
     ) {}
 
     /**
@@ -172,6 +175,8 @@ final class RecordNetworkConversion
 
         if ($leg->wasRecentlyCreated && $leg->status !== LegStatus::Provisional) {
             $this->dispatchRecorded($leg);
+        } elseif (! $leg->wasRecentlyCreated && $leg->status !== LegStatus::Provisional) {
+            ($this->postbacks ?? app(PostbacksApi::class))->enqueueForLeg($leg->toSnapshot(), PostbackEventType::ConversionRecorded);
         }
 
         return $leg;

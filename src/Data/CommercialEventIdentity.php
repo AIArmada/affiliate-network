@@ -10,7 +10,11 @@ final class CommercialEventIdentity
 {
     public static function key(string $siteId, string $externalReference, string $eventType): string
     {
-        if (mb_trim($siteId) === '' || mb_trim($externalReference) === '' || mb_trim($eventType) === '') {
+        $siteId = mb_trim($siteId);
+        $externalReference = mb_trim($externalReference);
+        $eventType = mb_trim($eventType);
+
+        if ($siteId === '' || $externalReference === '' || $eventType === '') {
             throw new InvalidArgumentException('A commercial event requires a site, external reference and event type.');
         }
 

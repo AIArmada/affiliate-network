@@ -232,6 +232,8 @@ app(LedgerApi::class)->offerConversionMetrics($offerIds, $since);           // a
 
 app(PostbacksApi::class)->endpointsFor($affiliateId, $offerId, $eventType); // array
 app(PostbacksApi::class)->deliveryStatus($deliveryId);                      // ?array
+app(PostbacksApi::class)->enqueueForLeg($leg, $eventType);                  // int (idempotent)
+app(PostbacksApi::class)->retry($deliveryId);                               // PostbackDeliveryStatus (revives exhausted attempts)
 ```
 
 ## Routes

@@ -13,8 +13,12 @@ use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLegOwnerQuery;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Collection;
 use InvalidArgumentException;
 use LogicException;
+use RuntimeException;
+use Throwable;
 
 final class LockMaturedLegs
 {
@@ -50,25 +54,34 @@ final class LockMaturedLegs
             throw new InvalidArgumentException('Maturity cutoff cannot be in the future.');
         }
 
-        $ids = NetworkConversionLeg::query()
+        $locked = [];
+        $failures = [];
+
+        NetworkConversionLeg::query()
             ->withoutGlobalScopes()
             ->when($offerId !== null, fn ($query) => $query->where('offer_id', $offerId)->where('site_id', $siteId))
             ->where('status', LegStatus::Pending)
             ->whereNull('parent_leg_id')
             ->whereNotNull('locks_at')
             ->where('locks_at', '<=', $asOf)
-            ->pluck('id')
-            ->map(static fn (mixed $id): string => (string) $id)
-            ->all();
+            ->chunkById(500, function (Collection $legs) use (&$locked, &$failures, $asOf, $offerId, $siteId): void {
+                foreach ($legs as $leg) {
+                    try {
+                        $result = $this->lockOne((string) $leg->getKey(), $asOf, $offerId, $siteId);
 
-        $locked = [];
+                        if ($result !== null) {
+                            $locked[] = $result;
+                        }
+                    } catch (AuthorizationException $exception) {
+                        throw $exception;
+                    } catch (Throwable $exception) {
+                        $failures[] = $exception;
+                    }
+                }
+            });
 
-        foreach ($ids as $id) {
-            $result = $this->lockOne($id, $asOf, $offerId, $siteId);
-
-            if ($result !== null) {
-                $locked[] = $result;
-            }
+        if ($failures !== []) {
+            throw new RuntimeException(sprintf('Maturity locking failed for %d leg(s); locked legs were committed and failed legs remain pending for retry.', count($failures)), previous: $failures[0]);
         }
 
         return $locked;
@@ -124,14 +137,15 @@ final class LockMaturedLegs
                 ->where('status', LegStatus::Pending)
                 ->update(['status' => LegStatus::Posted->value, 'locked_at' => $leg->locked_at]);
 
+            $this->fulfillIfEligible((string) $leg->getKey());
+            $leg->refresh();
+
             return $leg->toSnapshot();
         });
 
         if ($snapshot === null) {
             return null;
         }
-
-        $this->fulfillIfEligible($snapshot->id);
 
         $fresh = NetworkConversionLeg::query()->withoutGlobalScopes()->whereKey($snapshot->id)->first();
         $finalSnapshot = $fresh instanceof NetworkConversionLeg ? $fresh->toSnapshot() : $snapshot;

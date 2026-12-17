@@ -10,6 +10,7 @@ use AIArmada\AffiliateNetwork\Data\CommercialEventIdentity;
 use AIArmada\AffiliateNetwork\Data\ExternalCommissionOutcome;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
 use AIArmada\AffiliateNetwork\Data\NetworkLegSnapshot;
+use AIArmada\AffiliateNetwork\Data\PostbackEventType;
 use AIArmada\AffiliateNetwork\Exceptions\AffiliateProfileRequired;
 use AIArmada\AffiliateNetwork\Exceptions\CapExceededException;
 use AIArmada\AffiliateNetwork\Exceptions\CommercialEventConflict;
@@ -21,6 +22,7 @@ use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordIntegrationSignal;
 use AIArmada\AffiliateNetwork\Features\Ledger\Actions\RecordNetworkConversion;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\LedgerApi;
+use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SiteRecord;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use Carbon\CarbonImmutable;
@@ -40,6 +42,7 @@ final class ReportNetworkConversionController extends Controller
         RecordNetworkConversion $recordConversion,
         ProgramAttributionAuthority $authority,
         RecordIntegrationSignal $signals,
+        PostbacksApi $postbacks,
     ): JsonResponse {
         $siteIdentifier = $request->input('site');
         $site = is_string($siteIdentifier) && mb_trim($siteIdentifier) !== ''
@@ -97,8 +100,14 @@ final class ReportNetworkConversionController extends Controller
             return response()->json(['message' => 'Transaction occurrence must not precede its attribution touches or be more than five minutes in the future.'], 422);
         }
 
-        $eventType = is_string($validated['event_type'] ?? null) && $validated['event_type'] !== ''
-            ? $validated['event_type']
+        $validated['external_reference'] = mb_trim((string) $validated['external_reference']);
+
+        if ($validated['external_reference'] === '') {
+            return response()->json(['message' => 'The external reference field is required.'], 422);
+        }
+
+        $eventType = is_string($validated['event_type'] ?? null) && mb_trim($validated['event_type']) !== ''
+            ? mb_trim($validated['event_type'])
             : 'purchase';
 
         $linkCode = is_string($validated['link_code'] ?? null) && $validated['link_code'] !== ''
@@ -175,6 +184,9 @@ final class ReportNetworkConversionController extends Controller
                 || $existing->revenueCurrency !== $currency
                 || $existing->redemptionReference !== ($validated['redemption_reference'] ?? null)
                 || $existing->verifiedClickId !== ($validated['network_click_id'] ?? null)
+                || $existing->subId !== ($validated['sub_id'] ?? null)
+                || $existing->subId2 !== ($validated['sub_id_2'] ?? null)
+                || $existing->subId3 !== ($validated['sub_id_3'] ?? null)
                 || ($existing->status !== LegStatus::Superseded && ! ExternalCommissionOutcome::matchesRecorded($existing->metadata['external_commission_outcome'] ?? null, $externalCommission))) {
                 $signals->execute($site->id, 'request', 'failed', 'report:conflict');
 
@@ -220,6 +232,10 @@ final class ReportNetworkConversionController extends Controller
 
                     return response()->json(['message' => 'Managed source event evidence conflicts with the recorded conversion.'], 409);
                 }
+            }
+
+            if ($existing->status !== LegStatus::Provisional) {
+                $postbacks->enqueueForLeg($existing, PostbackEventType::ConversionRecorded);
             }
 
             return $this->duplicateResponse($existing, $link, $attribution);
@@ -323,6 +339,8 @@ final class ReportNetworkConversionController extends Controller
 
                         return response()->json(['message' => 'Native order attribution is pending or conflicts with the verified commercial event.'], 409);
                     }
+
+                    $postbacks->enqueueForLeg($local, PostbackEventType::ConversionRecorded);
 
                     return $this->duplicateResponse($local, $link, $attribution);
                 }

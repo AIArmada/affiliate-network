@@ -30,7 +30,7 @@ interface LedgerApi
 
     /**
      * @param  array<int, string>  $offerIds
-     * @return array<string, array{conversions: int, reversed: int, revenue_minor: int, payout_minor: int}>
+     * @return array<string, array{conversions: int, reversed: int, payout_by_currency: array<string, int>, revenue_by_currency: array<string, int>}>
      */
     public function offerConversionMetrics(array $offerIds, CarbonImmutable $since): array;
 

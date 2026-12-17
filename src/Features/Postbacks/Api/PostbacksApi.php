@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Postbacks\Api;
 
+use AIArmada\AffiliateNetwork\Data\NetworkLegSnapshot;
 use AIArmada\AffiliateNetwork\Data\PostbackDeliveryStatus;
 use AIArmada\AffiliateNetwork\Data\PostbackEventType;
 
@@ -18,6 +19,8 @@ interface PostbacksApi
     public function delete(string $endpointId): void;
 
     public function retry(string $deliveryId): PostbackDeliveryStatus;
+
+    public function enqueueForLeg(NetworkLegSnapshot $leg, PostbackEventType $eventType): int;
 
     /**
      * @return list<CreatorPostbackRecord>

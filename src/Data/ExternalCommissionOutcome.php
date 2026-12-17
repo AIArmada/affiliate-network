@@ -8,24 +8,33 @@ use InvalidArgumentException;
 
 final readonly class ExternalCommissionOutcome
 {
+    public string $siteId;
+
+    public string $externalReference;
+
+    public string $eventType;
+
     public string $currency;
 
     public string $evidenceReference;
 
     public function __construct(
-        public string $siteId,
-        public string $externalReference,
-        public string $eventType,
+        string $siteId,
+        string $externalReference,
+        string $eventType,
         public int $commissionMinor,
         string $currency,
         string $evidenceReference,
     ) {
+        $this->siteId = mb_trim($siteId);
+        $this->externalReference = mb_trim($externalReference);
+        $this->eventType = mb_trim($eventType);
         $this->currency = mb_strtoupper(mb_trim($currency));
         $this->evidenceReference = mb_trim($evidenceReference);
 
         if ($commissionMinor < 0 || preg_match('/^[A-Z]{3}$/D', $this->currency) !== 1
             || $this->evidenceReference === '' || mb_strlen($this->evidenceReference) > 120
-            || mb_trim($siteId) === '' || mb_trim($externalReference) === '' || mb_trim($eventType) === '') {
+            || $this->siteId === '' || $this->externalReference === '' || $this->eventType === '') {
             throw new InvalidArgumentException('Invalid external commission outcome.');
         }
     }

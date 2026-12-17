@@ -57,8 +57,15 @@ final class AdjustNetworkConversionController extends Controller
             'commission_evidence_reference' => ['nullable', 'string', 'max:120'],
         ]);
 
-        $eventType = is_string($validated['event_type'] ?? null) && $validated['event_type'] !== ''
-            ? $validated['event_type']
+        $validated['external_reference'] = mb_trim((string) $validated['external_reference']);
+        $validated['adjustment_reference'] = mb_trim((string) $validated['adjustment_reference']);
+
+        if ($validated['external_reference'] === '' || $validated['adjustment_reference'] === '') {
+            return response()->json(['message' => 'The external and adjustment references are required.'], 422);
+        }
+
+        $eventType = is_string($validated['event_type'] ?? null) && mb_trim($validated['event_type']) !== ''
+            ? mb_trim($validated['event_type'])
             : 'purchase';
 
         $linkCode = is_string($validated['link_code'] ?? null) && $validated['link_code'] !== ''

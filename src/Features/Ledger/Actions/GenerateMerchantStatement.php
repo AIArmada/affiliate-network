@@ -50,6 +50,21 @@ final class GenerateMerchantStatement
                     }
 
                     $currency = mb_strtoupper($currency);
+
+                    $query = NetworkConversionLeg::query()
+                        ->withoutGlobalScopes()
+                        ->where('site_id', $siteId)
+                        ->where('commission_currency', $currency)
+                        ->billable()
+                        ->whereNull('statement_id')
+                        ->whereBetween('occurred_at', [$periodStart, $periodEnd]);
+
+                    $firstIds = (clone $query)->orderBy('id')->limit(1000)->lockForUpdate()->pluck('id');
+
+                    if ($firstIds->isEmpty()) {
+                        throw new InvalidArgumentException('No billable conversion legs are available for merchant statement generation.');
+                    }
+
                     $statement = MerchantStatement::create([
                         'owner_type' => $site->ownerType,
                         'owner_id' => $site->ownerId,
@@ -70,21 +85,18 @@ final class GenerateMerchantStatement
                         throw new LogicException('Merchant statement creation was cancelled.');
                     }
 
-                    $query = NetworkConversionLeg::query()
-                        ->withoutGlobalScopes()
-                        ->where('site_id', $siteId)
-                        ->where('commission_currency', $currency)
-                        ->billable()
-                        ->whereNull('statement_id')
-                        ->whereBetween('occurred_at', [$periodStart, $periodEnd]);
+                    (clone $query)->whereIn('id', $firstIds->all())->update(['statement_id' => $statement->getKey(), 'statement_recognized' => true]);
 
-                    do {
+                    $assigned = $firstIds->count();
+
+                    while ($assigned === 1000) {
                         $ids = (clone $query)->orderBy('id')->limit(1000)->lockForUpdate()->pluck('id');
+                        $assigned = $ids->count();
 
                         if ($ids->isNotEmpty()) {
                             (clone $query)->whereIn('id', $ids->all())->update(['statement_id' => $statement->getKey(), 'statement_recognized' => true]);
                         }
-                    } while ($ids->count() === 1000);
+                    }
 
                     $totals = NetworkConversionLeg::query()
                         ->withoutGlobalScopes()
