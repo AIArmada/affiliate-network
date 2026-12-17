@@ -30,6 +30,8 @@ final readonly class RenewOfferAgreement
 
         $source = AffiliateOfferAgreement::query()->whereKey($agreementId)->firstOrFail();
 
+        $this->authorizer->assertCanManage($agreementId, $actorReference);
+
         if (in_array($source->status, [AgreementStatus::Proposed, AgreementStatus::Rejected], true)) {
             throw new InvalidArgumentException('Only accepted, superseded or terminated agreements can be renewed.');
         }

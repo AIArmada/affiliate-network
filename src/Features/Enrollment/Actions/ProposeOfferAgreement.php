@@ -77,6 +77,8 @@ final class ProposeOfferAgreement
         return $connection->transaction(function () use ($offerId, $affiliateId, $validated, $renewedFromId, $actorReference): AffiliateOfferAgreement {
             $offer = AffiliateOffer::query()->whereKey($offerId)->lockForUpdate()->firstOrFail();
 
+            $this->authorizer->assertCanPropose($offerId, $affiliateId, $actorReference);
+
             if ($offer->managed_program_id !== null) {
                 foreach (['rate_base_bp', 'rate_fixed_minor', 'volume_tiers', 'currency'] as $column) {
                     if (array_key_exists($column, $validated) && $validated[$column] !== null) {

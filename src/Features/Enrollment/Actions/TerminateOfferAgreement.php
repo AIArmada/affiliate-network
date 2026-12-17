@@ -33,6 +33,8 @@ final class TerminateOfferAgreement
             AffiliateOffer::query()->whereKey($preview->offer_id)->lockForUpdate()->firstOrFail();
             $agreement = AffiliateOfferAgreement::query()->whereKey($agreementId)->lockForUpdate()->firstOrFail();
 
+            $this->authorizer->assertCanManage($agreementId, $actorReference);
+
             if ($agreement->status !== AgreementStatus::Accepted) {
                 throw new InvalidArgumentException('Only accepted commercial agreements can be terminated.');
             }

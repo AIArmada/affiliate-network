@@ -32,6 +32,8 @@ final class RejectOfferAgreement
             AffiliateOffer::query()->whereKey($preview->offer_id)->lockForUpdate()->firstOrFail();
             $agreement = AffiliateOfferAgreement::query()->whereKey($agreementId)->lockForUpdate()->firstOrFail();
 
+            $this->authorizer->assertCanManage($agreementId, $actorReference);
+
             if ($agreement->status !== AgreementStatus::Proposed) {
                 throw new InvalidArgumentException('Only proposed commercial agreements can be rejected.');
             }
