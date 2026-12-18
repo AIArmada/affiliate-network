@@ -6,8 +6,8 @@ namespace AIArmada\AffiliateNetwork\Drivers\Affiliates;
 
 use AIArmada\AffiliateNetwork\Contracts\ManagedProgramCommission;
 use AIArmada\AffiliateNetwork\Exceptions\ProgramPolicyAcceptanceRequired;
-use AIArmada\Affiliates\Enums\CommissionType;
 use AIArmada\Affiliates\Exceptions\ProgramPolicyAcceptanceRequired as AffiliateProgramPolicyAcceptanceRequired;
+use AIArmada\Affiliates\Features\Commissions\Api\CommissionLineSchedule;
 use AIArmada\Affiliates\Features\Commissions\Api\CommissionRuleCalculation;
 use AIArmada\Affiliates\Features\Commissions\Api\CommissionSchedule;
 use AIArmada\Affiliates\Features\Conversions\Api\ConversionPricingContextReader;
@@ -119,29 +119,27 @@ final readonly class AffiliateManagedProgramCommission implements ManagedProgram
                     );
                     $schedule = $result->metadata['schedule'] ?? null;
 
-                    if (! is_array($schedule) || ($schedule['mode'] ?? null) !== 'order_lines' || ! is_array($schedule['lines'] ?? null)) {
+                    if (! is_array($schedule)) {
                         throw new InvalidArgumentException('Managed commission calculation did not return accepted line terms.');
                     }
 
-                    $schedule['original_revenue_minor'] = $revenueMinor;
-                    $schedule['final_commission_minor'] = $result->finalTotalMinor;
+                    $accepted = CommissionLineSchedule::fromArray($schedule)->withOriginalRevenue($revenueMinor);
 
-                    return ['commission' => $result->finalTotalMinor, 'schedule' => $schedule, 'grantId' => $grantId, 'pricingContext' => $pricingContext];
+                    return ['commission' => $result->finalTotalMinor, 'schedule' => $accepted->toArray(), 'grantId' => $grantId, 'pricingContext' => $pricingContext];
                 }
 
                 $basisMinor = (int) $pricingFacts['subtotal_minor'];
+                $aggregateContext = array_merge($context, $subjectContext);
                 $result = $commit
-                    ? $this->commissions->calculate($affiliateId, $basisMinor, $context, $occurredAt, $scope)
-                    : $this->commissions->quote($affiliateId, $basisMinor, $context, $occurredAt, $scope);
+                    ? $this->commissions->calculate($affiliateId, $basisMinor, $aggregateContext, $occurredAt, $scope)
+                    : $this->commissions->quote($affiliateId, $basisMinor, $aggregateContext, $occurredAt, $scope);
                 $schedule = $result->metadata['schedule'] ?? null;
 
                 if (! is_array($schedule)) {
                     throw new InvalidArgumentException('Managed commission calculation did not return accepted terms.');
                 }
 
-                $schedule = CommissionSchedule::fromArray($schedule)->toArray();
-                $schedule['original_revenue_minor'] = $revenueMinor;
-                $schedule['original_basis_minor'] = $basisMinor;
+                $schedule = CommissionSchedule::fromArray($schedule)->withOriginals($basisMinor, $revenueMinor)->toArray();
 
                 return ['commission' => $result->finalCommissionMinor, 'schedule' => $schedule, 'grantId' => $grantId, 'pricingContext' => $pricingContext];
             }
@@ -170,24 +168,17 @@ final readonly class AffiliateManagedProgramCommission implements ManagedProgram
             throw new InvalidArgumentException('Commission revenue must not be negative.');
         }
 
-        if ($revenueMinor === 0) {
-            return 0;
+        $mode = $schedule['mode'] ?? null;
+
+        if ($mode === 'order_lines') {
+            return CommissionLineSchedule::fromArray($schedule)->reprice($revenueMinor);
         }
 
-        if (($schedule['mode'] ?? null) === 'order_lines' && is_array($schedule['lines'] ?? null)) {
-            return $this->repriceLines($schedule, $revenueMinor);
+        if ($mode !== null) {
+            throw new InvalidArgumentException('Accepted commission terms are invalid.');
         }
 
-        $originalRevenue = $schedule['original_revenue_minor'] ?? null;
-        $originalBasis = $schedule['original_basis_minor'] ?? null;
-
-        if (is_int($originalRevenue) && is_int($originalBasis) && $originalRevenue > 0) {
-            $scaledBasis = self::scaleMinor($originalBasis, $revenueMinor, $originalRevenue);
-
-            return CommissionSchedule::fromArray($schedule)->evaluate($scaledBasis)['final'];
-        }
-
-        return CommissionSchedule::fromArray($schedule)->evaluate($revenueMinor)['final'];
+        return CommissionSchedule::fromArray($schedule)->reprice($revenueMinor);
     }
 
     /**
@@ -228,115 +219,6 @@ final readonly class AffiliateManagedProgramCommission implements ManagedProgram
         $conversionType = mb_strtolower(self::nullableString($facts['conversion_type']) ?? 'purchase');
 
         return $this->pricingContexts->build($beneficiary, $payload, $conversionType, $eventType, $customerType, $customerId, $programId, $occurredAt);
-    }
-
-    /** @param array<string, mixed> $schedule */
-    private function repriceLines(array $schedule, int $revenueMinor): int
-    {
-        $originalRevenue = $schedule['original_revenue_minor'] ?? null;
-
-        if (! is_int($originalRevenue) || $originalRevenue <= 0) {
-            throw new InvalidArgumentException('Accepted line commission terms do not record the original revenue.');
-        }
-
-        $defaultType = CommissionType::from((string) ($schedule['default_type'] ?? CommissionType::Percentage->value));
-        $defaultValue = (int) ($schedule['default_value'] ?? 0);
-        $tierRate = is_int($schedule['tier_rate'] ?? null) ? $schedule['tier_rate'] : null;
-        $minimum = (int) ($schedule['minimum'] ?? 0);
-        $maximum = is_int($schedule['maximum'] ?? null) ? $schedule['maximum'] : null;
-        $promotions = is_array($schedule['promotions'] ?? null) ? $schedule['promotions'] : [];
-        $lines = is_array($schedule['lines'] ?? null) ? $schedule['lines'] : [];
-
-        $fixedApplied = [];
-        $remainingFixedDefault = $defaultType === CommissionType::Fixed ? $defaultValue : 0;
-        $eventBase = 0;
-        $eventVolume = 0;
-
-        foreach ($lines as $line) {
-            if (! is_array($line)) {
-                throw new InvalidArgumentException('Accepted line commission terms are invalid.');
-            }
-
-            $basis = self::scaleMinor(max(0, (int) ($line['basis_minor'] ?? 0)), $revenueMinor, $originalRevenue);
-            $type = CommissionType::from((string) ($line['commission_type'] ?? $defaultType->value));
-            $value = (int) ($line['commission_value'] ?? $defaultValue);
-            $ruleId = is_string($line['rule_id'] ?? null) ? $line['rule_id'] : null;
-
-            if ($type === CommissionType::Fixed) {
-                $fixedKey = $ruleId ?? '__default__';
-
-                if ($revenueMinor === 0 || isset($fixedApplied[$fixedKey])) {
-                    $base = 0;
-                } else {
-                    $fixedApplied[$fixedKey] = true;
-                    $base = $value;
-                }
-            } else {
-                $base = self::pricePercentage($value, $basis);
-            }
-
-            $volume = 0;
-
-            if ($tierRate !== null) {
-                $tierMinor = self::pricePercentage($tierRate, $basis);
-                $defaultPrice = $defaultType === CommissionType::Percentage
-                    ? self::pricePercentage($defaultValue, $basis)
-                    : min($tierMinor, $remainingFixedDefault);
-
-                if ($defaultType === CommissionType::Fixed) {
-                    $remainingFixedDefault -= $defaultPrice;
-                }
-
-                $volume = max(0, $tierMinor - $defaultPrice);
-            }
-
-            $eventBase += $base;
-            $eventVolume += $volume;
-        }
-
-        $promotionTotal = 0;
-
-        foreach ($promotions as $promotion) {
-            if (! is_array($promotion)) {
-                continue;
-            }
-
-            $promotionTotal += match ((string) ($promotion['type'] ?? '')) {
-                'percentage' => self::pricePercentage((int) ($promotion['value'] ?? 0), $eventBase),
-                'flat' => $revenueMinor === 0 ? 0 : (int) ($promotion['value'] ?? 0),
-                'multiplier' => self::scaleMinor($eventBase, (int) ($promotion['value'] ?? 100) - 100, 100),
-                default => 0,
-            };
-        }
-
-        $amount = $eventBase + $eventVolume + $promotionTotal;
-        $bounded = $amount < 0 ? 0 : $amount;
-
-        if ($maximum !== null && $bounded > $maximum) {
-            $bounded = $maximum;
-        }
-
-        return $amount === 0 ? 0 : max($minimum, $bounded);
-    }
-
-    private static function scaleMinor(int $amountMinor, int $numerator, int $denominator): int
-    {
-        if ($denominator <= 0) {
-            throw new InvalidArgumentException('Commission scaling requires a positive denominator.');
-        }
-
-        $product = $amountMinor * $numerator;
-
-        if ($product >= 0) {
-            return intdiv(2 * $product + $denominator, 2 * $denominator);
-        }
-
-        return -intdiv(-2 * $product + $denominator, 2 * $denominator);
-    }
-
-    private static function pricePercentage(int $value, int $amountMinor): int
-    {
-        return self::scaleMinor($amountMinor, $value, 10000);
     }
 
     private static function nullableString(mixed $value): ?string

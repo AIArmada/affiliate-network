@@ -43,7 +43,7 @@ final class SupersedeConversionLeg
                 return $locked;
             }
 
-            unset($decisionMetadata['local_attribution_evidence'], $decisionMetadata['source_event_evidence'], $decisionMetadata['source_correction_evidence'], $decisionMetadata['managed_commission_schedule'], $decisionMetadata['external_commission_outcome'], $decisionMetadata['external_service_evidence'], $decisionMetadata['fulfilled'], $decisionMetadata['unfulfillable'], $decisionMetadata['reconciliation_required'], $decisionMetadata['adjustment_reference'], $decisionMetadata['adjustment_reason'], $decisionMetadata['reverses_id'], $decisionMetadata['superseded_reason'], $decisionMetadata['attribution_policy_rejection']);
+            unset($decisionMetadata['local_attribution_evidence'], $decisionMetadata['source_event_evidence'], $decisionMetadata['source_correction_evidence'], $decisionMetadata['managed_commission_schedule'], $decisionMetadata['managed_pricing_facts_hash'], $decisionMetadata['managed_pricing_context'], $decisionMetadata['external_commission_outcome'], $decisionMetadata['external_service_evidence'], $decisionMetadata['fulfilled'], $decisionMetadata['unfulfillable'], $decisionMetadata['reconciliation_required'], $decisionMetadata['adjustment_reference'], $decisionMetadata['adjustment_reason'], $decisionMetadata['reverses_id'], $decisionMetadata['superseded_reason'], $decisionMetadata['attribution_policy_rejection']);
 
             if ($locked->managed_program_id !== null) {
                 if ($order === null || $locked->local_order_id !== (string) $order->getKey()) {
@@ -55,7 +55,7 @@ final class SupersedeConversionLeg
             }
 
             $metadata = array_merge($locked->metadata ?? [], ['superseded_reason' => $reason], $decisionMetadata);
-            unset($metadata['managed_commission_schedule']);
+            unset($metadata['managed_commission_schedule'], $metadata['managed_pricing_facts_hash'], $metadata['managed_pricing_context']);
 
             if (! $locked->forceFill([
                 'status' => LegStatus::Superseded,
