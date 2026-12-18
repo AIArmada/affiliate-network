@@ -689,9 +689,9 @@ $page = app(OfferDiscoveryQuery::class)->execute(new OfferDiscoveryFilter(
 $offers = $page->offers;
 $nextCursor = $page->nextCursor;
 $metrics = app(OfferMetricsQuery::class)->forOffer($offers[0], windowDays: 30);
-// OfferPerformanceMetrics: clicks, conversions, reversedConversions,
-// revenueMinor, payoutMinor, conversionRate, reversalRate, epcMinor,
-// avgApprovalHours, currency
+// OfferPerformanceMetrics: clicks (timestamped human clicks inside the
+// window), conversions, reversedConversions, revenueMinor, payoutMinor,
+// conversionRate, reversalRate, epcMinor, avgApprovalHours, currency
 ```
 
 ---

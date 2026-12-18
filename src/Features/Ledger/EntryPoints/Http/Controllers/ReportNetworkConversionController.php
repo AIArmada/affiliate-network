@@ -331,6 +331,9 @@ final class ReportNetworkConversionController extends Controller
                         || $local->linkId !== ($link instanceof OfferLinkRecord ? $link->id : null)
                         || $local->couponCode !== ($coupon instanceof OfferCouponRecord ? $coupon->code : null)
                         || $local->verifiedClickId !== $verifiedClickId
+                        || $local->subId !== ($validated['sub_id'] ?? null)
+                        || $local->subId2 !== ($validated['sub_id_2'] ?? null)
+                        || $local->subId3 !== ($validated['sub_id_3'] ?? null)
                         || $local->redemptionReference !== $redemption?->evidenceReference
                         || $local->revenueMinor !== (int) $validated['revenue_minor']
                         || $local->revenueCurrency !== $currency || ! $local->occurredAt?->equalTo($occurredAt)

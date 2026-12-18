@@ -47,6 +47,12 @@ interface EnrollmentApi
 
     public function averageApprovalHoursForOffer(string $offerId, CarbonImmutable $since): ?float;
 
+    /**
+     * @param  list<string>  $offerIds
+     * @return array<string, float|null>
+     */
+    public function averageApprovalHoursForOffers(array $offerIds, CarbonImmutable $since): array;
+
     public function countPendingApplicationsUnscoped(): int;
 
     /** @return list<RecentApplication> */

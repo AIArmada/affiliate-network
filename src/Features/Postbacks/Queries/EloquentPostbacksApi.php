@@ -7,14 +7,18 @@ namespace AIArmada\AffiliateNetwork\Features\Postbacks\Queries;
 use AIArmada\AffiliateNetwork\Data\NetworkLegSnapshot;
 use AIArmada\AffiliateNetwork\Data\PostbackDeliveryStatus;
 use AIArmada\AffiliateNetwork\Data\PostbackEventType;
+use AIArmada\AffiliateNetwork\Exceptions\PostbackDeliveryInProgress;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Actions\ConfigureCreatorPostback;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Actions\DeleteCreatorPostback;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Actions\DeliverCreatorPostback;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Actions\EnqueueCreatorPostbacks;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Api\CreatorPostbackRecord;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
+use AIArmada\AffiliateNetwork\Features\Postbacks\EntryPoints\Jobs\DeliverCreatorPostbackJob;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackDelivery;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackEndpoint;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 
 final class EloquentPostbacksApi implements PostbacksApi
 {
@@ -35,27 +39,95 @@ final class EloquentPostbacksApi implements PostbacksApi
 
     public function retry(string $deliveryId): PostbackDeliveryStatus
     {
-        $delivery = CreatorPostbackDelivery::query()->whereKey($deliveryId)->first();
+        $connection = (new CreatorPostbackDelivery)->getConnection();
+        $maxAttempts = max(1, (int) config('affiliate-network.creator_postbacks.max_attempts', 3));
 
-        if ($delivery instanceof CreatorPostbackDelivery
-            && $delivery->status !== PostbackDeliveryStatus::Delivered
-            && ! $delivery->lease_expires_at?->isFuture()
-            && (int) $delivery->attempts >= max(1, (int) config('affiliate-network.creator_postbacks.max_attempts', 3))) {
-            $delivery->forceFill([
-                'status' => PostbackDeliveryStatus::Pending,
-                'attempts' => 0,
-                'attempt_token' => null,
-                'lease_expires_at' => null,
-                'last_error' => null,
-            ])->save();
+        $connection->transaction(function () use ($deliveryId, $maxAttempts): void {
+            $delivery = CreatorPostbackDelivery::query()->lockForUpdate()->whereKey($deliveryId)->first();
+
+            if ($delivery instanceof CreatorPostbackDelivery
+                && $delivery->status !== PostbackDeliveryStatus::Delivered
+                && ! $delivery->lease_expires_at?->isFuture()
+                && (int) $delivery->attempts >= $maxAttempts) {
+                $delivery->forceFill([
+                    'status' => PostbackDeliveryStatus::Pending,
+                    'attempts' => 0,
+                    'attempt_token' => null,
+                    'lease_expires_at' => null,
+                    'last_error' => null,
+                ])->save();
+            }
+        }, attempts: 3);
+
+        try {
+            return app(DeliverCreatorPostback::class)->execute($deliveryId)->status;
+        } catch (PostbackDeliveryInProgress) {
+            $delivery = CreatorPostbackDelivery::query()->whereKey($deliveryId)->first();
+
+            return $delivery === null ? PostbackDeliveryStatus::Pending : $delivery->status;
         }
-
-        return app(DeliverCreatorPostback::class)->execute($deliveryId)->status;
     }
 
     public function enqueueForLeg(NetworkLegSnapshot $leg, PostbackEventType $eventType): int
     {
         return app(EnqueueCreatorPostbacks::class)->execute($leg, $eventType);
+    }
+
+    public function redriveStuckDeliveries(): int
+    {
+        if (! config('affiliate-network.creator_postbacks.enabled', true)) {
+            return 0;
+        }
+
+        $queue = config('affiliate-network.creator_postbacks.queue');
+        $queue = is_string($queue) && $queue !== '' ? $queue : null;
+        $redriven = 0;
+        $now = CarbonImmutable::now();
+        $staleBefore = $now->subMinutes(15);
+        $terminalErrors = ['endpoint_missing', 'endpoint_disabled', 'signing_secret_invalid', 'max_attempts_exhausted'];
+        $maxAttempts = max(1, (int) config('affiliate-network.creator_postbacks.max_attempts', 3));
+
+        CreatorPostbackDelivery::query()
+            ->whereIn('status', [PostbackDeliveryStatus::Pending, PostbackDeliveryStatus::Failed])
+            ->where('updated_at', '<=', $staleBefore)
+            ->where(static function ($query) use ($now, $staleBefore, $terminalErrors, $maxAttempts): void {
+                $query->where(static fn ($query) => $query
+                    ->where('status', PostbackDeliveryStatus::Pending)
+                    ->where('attempts', 0)
+                    ->whereNull('lease_expires_at')
+                    ->where('created_at', '<=', $staleBefore))
+                    ->orWhere(static fn ($query) => $query
+                        ->where('attempts', '>=', 1)
+                        ->where('attempts', '<', $maxAttempts)
+                        ->whereNotNull('lease_expires_at')
+                        ->where('lease_expires_at', '<=', $now)
+                        ->where(static fn ($query) => $query->whereNull('last_error')->orWhereNotIn('last_error', $terminalErrors)))
+                    ->orWhere(static fn ($query) => $query
+                        ->where('status', PostbackDeliveryStatus::Failed)
+                        ->where('attempts', '>=', 1)
+                        ->where('attempts', '<', $maxAttempts)
+                        ->whereNull('lease_expires_at')
+                        ->where(static fn ($query) => $query->whereNull('last_error')->orWhereNotIn('last_error', $terminalErrors)))
+                    ->orWhere(static fn ($query) => $query
+                        ->where('attempts', '>=', $maxAttempts)
+                        ->whereNotNull('lease_expires_at')
+                        ->where('lease_expires_at', '<=', $now)
+                        ->whereNull('last_error'));
+            })
+            ->chunkById(500, function (Collection $deliveries) use ($queue, &$redriven): void {
+                foreach ($deliveries as $delivery) {
+                    $job = DeliverCreatorPostbackJob::dispatch((string) $delivery->getKey());
+
+                    if ($queue !== null) {
+                        $job->onQueue($queue);
+                    }
+
+                    $delivery->touch();
+                    $redriven++;
+                }
+            });
+
+        return $redriven;
     }
 
     public function endpointsFor(string $affiliateId, ?string $offerId, PostbackEventType $eventType): array

@@ -225,7 +225,8 @@ app(EnrollmentApi::class)->activeAgreementFor($offerId, $affiliateId);         /
 app(AttributionApi::class)->resolveLinkBySlug($slug);               // ?OfferLinkRecord
 app(AttributionApi::class)->resolveCouponForSite($siteId, $code);   // ?OfferCouponRecord
 app(AttributionApi::class)->linkStats($linkId);                     // array
-app(AttributionApi::class)->offerLinkTotals($offerIds);             // array
+app(AttributionApi::class)->offerLinkTotals($offerIds);             // array (lifetime counters)
+app(AttributionApi::class)->offerLinkClicksSince($offerIds, $since); // array<string,int> timestamped human clicks in window
 
 app(LedgerApi::class)->isOfferCapped($offerId, $affiliateId, $payoutMinor); // ?string
 app(LedgerApi::class)->offerConversionMetrics($offerIds, $since);           // array

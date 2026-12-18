@@ -207,29 +207,53 @@ final class ApplicationStatusQuery
 
     public function averageApprovalHoursForOffer(string $offerId, CarbonImmutable $since): ?float
     {
+        return $this->averageApprovalHoursForOffers([$offerId], $since)[$offerId] ?? null;
+    }
+
+    /**
+     * @param  list<string>  $offerIds
+     * @return array<string, float|null>
+     */
+    public function averageApprovalHoursForOffers(array $offerIds, CarbonImmutable $since): array
+    {
+        $totals = [];
+        $counts = [];
+
+        foreach ($offerIds as $offerId) {
+            $totals[$offerId] = 0.0;
+            $counts[$offerId] = 0;
+        }
+
+        if ($offerIds === []) {
+            return [];
+        }
+
         $applications = AffiliateOfferApplication::query()
             ->withoutGlobalScopes()
-            ->where('offer_id', $offerId)
+            ->whereIn('offer_id', $offerIds)
             ->where('status', ApplicationStatus::Approved)
             ->whereNotNull('approved_at')
             ->where('approved_at', '>=', $since)
-            ->get(['created_at', 'approved_at']);
-
-        if ($applications->isEmpty()) {
-            return null;
-        }
-
-        $total = 0.0;
+            ->select(['id', 'offer_id', 'created_at', 'approved_at'])
+            ->lazyById(500);
 
         foreach ($applications as $application) {
             if ($application->approved_at === null) {
                 continue;
             }
 
-            $total += $application->created_at->diffInMinutes($application->approved_at) / 60;
+            $offerId = (string) $application->offer_id;
+            $totals[$offerId] = ($totals[$offerId] ?? 0.0) + $application->created_at->diffInMinutes($application->approved_at) / 60;
+            $counts[$offerId] = ($counts[$offerId] ?? 0) + 1;
         }
 
-        return $total / $applications->count();
+        $averages = [];
+
+        foreach ($offerIds as $offerId) {
+            $averages[$offerId] = $counts[$offerId] > 0 ? $totals[$offerId] / $counts[$offerId] : null;
+        }
+
+        return $averages;
     }
 
     private function normalizeStatus(mixed $status): ?ApplicationStatus

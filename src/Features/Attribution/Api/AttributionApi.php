@@ -42,6 +42,14 @@ interface AttributionApi
      */
     public function offerLinkTotals(array $offerIds): array;
 
+    /**
+     * Human clicks with recorded timestamps at or after $since, grouped by offer.
+     *
+     * @param  array<int, string>  $offerIds
+     * @return array<string, int>
+     */
+    public function offerLinkClicksSince(array $offerIds, CarbonImmutable $since): array;
+
     public function deleteForOffer(string $offerId): void;
 
     /** @return list<array{currency: string|null, revenue: int, clicks: int, conversions: int}> */

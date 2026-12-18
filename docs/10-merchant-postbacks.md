@@ -129,7 +129,10 @@ When fulfilled into merchant books, the canonical source reference is the link I
 prevents collisions between merchants using the same coupon code. The event type
 is preserved across fulfillment and reversal.
 Redeliveries return `duplicate: true` with the original conversion and decision.
-A retry cannot change the winner even if it reports different touch times. Merchant site, external reference and event type identify the commercial event independently of the link or coupon. References and event types are trimmed before identification, and a whitespace-only event type uses the `purchase` default. Conflicting recorded terms (including amount, currency, promotional reference and `sub_id` values) return `409`. A genuine duplicate redelivery also re-drives creator postback enqueueing idempotently, so a crash after the original commit does not lose the delivery.
+A retry cannot change the winner even if it reports different touch times. Merchant site, external reference and event type identify the commercial event independently of the link or coupon. References and event types are trimmed before identification, and a whitespace-only event type uses the `purchase` default. Conflicting recorded terms (including amount, currency, promotional reference and `sub_id` values) return `409`. A genuine duplicate redelivery also re-drives creator postback enqueueing idempotently, so a crash after the original commit does not lose the delivery. Duplicate void and adjustment requests likewise re-drive only the creator-postback enqueue for the already-recorded companion leg; the full `ConversionReversed`/`ConversionAdjusted` events are not re-fired.
+
+> **warning**
+> Deployment prerequisite for canonicalized merchant identity: earlier releases stored untrimmed `external_reference`/`event_type` values and idempotency keys derived from them. This release does not backfill or dual-read those rows. Before deploying, verify no conversion legs carry untrimmed identity values (for example `SELECT COUNT(*) FROM affiliate_network_conversion_legs WHERE external_reference <> btrim(external_reference) OR event_type <> btrim(event_type)`, using your configured legs table) and reconcile any found out of band first; otherwise those historical events will not match canonical duplicate reports after deploy.
 Reasons: `last_touch` (both touches present, engine won),
 `network_last_touch` (network won on a later touch), `engine_unattributed`
 (independent source confirms no engine attribution for managed offers, or the external authority reports no engine attribution).
@@ -266,7 +269,33 @@ match. Overlapping retries do not call the transport concurrently, and a stale
 worker cannot overwrite a newer attempt. The transport call runs outside the
 database transaction. Attempts are counted once per claimed send and stored
 errors are sanitized; delivery is at-least-once from the network's perspective,
-not an external exactly-once guarantee.
+not an external exactly-once guarantee. A queued job that finds a live lease
+dispatches a fresh delayed replacement job and deletes itself rather than
+releasing in place, so lease contention never consumes the job's delivery tries
+(`tries` equals `creator_postbacks.max_attempts`). Manual retry rechecks the
+delivery under a row lock before reviving exhausted attempts, so it cannot
+clear an attempt token or lease claimed concurrently; under a live lease it
+returns the current status without resetting or sending. The maturity
+scheduler (`affiliate-network:lock-matured`) also redrives stuck pending
+deliveries: those never claimed 15 minutes after creation (the state left
+behind if a process dies between transaction commit and the after-commit job
+dispatch), those whose claim lease has expired without an outcome (crash
+after claim, including a retry claim of a previously failed delivery — claims
+canonically record `Pending`), nonterminal failed deliveries whose queue
+retry was lost (attempts remaining, no live lease, and a transport-style or
+canonical `delivery_failed` reason — unsuccessful outcomes always store a
+non-null reason, and pre-existing null-error outcomes remain sweep-eligible
+under the same predicate without any backfill),
+and exhausted claims whose final attempt crashed before any outcome (the
+redriven claim terminalizes them as `max_attempts_exhausted` without
+sending). Terminal failures (`endpoint_missing`, `endpoint_disabled`,
+`signing_secret_invalid`, `max_attempts_exhausted`) and exhausted outcomes
+with a settled lease are never swept. Redriven rows are touched so a
+still-queued delivery is redispatched at most once per stale window.
+Deliveries under a live lease or recently queued are untouched, and on the
+sync queue driver a lease-deferred job simply returns instead of
+redispatching itself recursively, leaving recovery to this sweep or manual
+retry.
 
 ## Merchant SDK (`aiarmada/affiliates`)
 

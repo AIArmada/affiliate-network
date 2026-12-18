@@ -16,6 +16,8 @@ use AIArmada\AffiliateNetwork\Features\Ledger\Models\CreatorPayment;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Platform\LedgerSourceRef;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use InvalidArgumentException;
 use RuntimeException;
@@ -49,18 +51,16 @@ final readonly class CreatorCommercialSummaryQuery
             ->toBase()
             ->pluck('reversal_minor', 'currency');
 
-        $obligations = $this->obligations($affiliateId);
         $outstanding = [];
-        $unmatched = [];
+        $unmatched = $this->unmatchedWithoutVisibleRoot($affiliateId);
         $verifiedPaid = [];
         $partialPaid = [];
         $unknown = [];
         $overpaidTotals = [];
         $paid = [];
-        $visibleRoots = (clone $legs)->whereNull('parent_leg_id')->get()->keyBy('id');
         $duplicateCounts = [];
 
-        foreach ($obligations as $obligation) {
+        $this->streamObligations($affiliateId, null, function (CreatorObligationReconciliation $obligation, NetworkConversionLeg $root, Collection $payments) use (&$outstanding, &$unmatched, &$verifiedPaid, &$partialPaid, &$unknown, &$overpaidTotals, &$paid, &$duplicateCounts): void {
             $currency = $obligation->currency;
             $outstanding[$currency] = ($outstanding[$currency] ?? 0) + $obligation->outstandingMinor;
             $verifiedPaid[$currency] = ($verifiedPaid[$currency] ?? 0) + $obligation->verifiedPaidMinor;
@@ -79,16 +79,14 @@ final readonly class CreatorCommercialSummaryQuery
                     }
                 }
             }
-        }
 
-        foreach (CreatorPayment::query()->where('affiliate_id', $affiliateId)->lazyById(500) as $payment) {
-            $root = $visibleRoots->get($payment->leg_id);
-            $paymentCurrency = mb_strtoupper($payment->currency);
-
-            if (! $root instanceof NetworkConversionLeg || ! $payment->matchesLeg($root)) {
-                $unmatched[$paymentCurrency] = ($unmatched[$paymentCurrency] ?? 0) + $payment->amount_minor;
+            foreach ($payments as $payment) {
+                if (! $payment->matchesLeg($root)) {
+                    $paymentCurrency = mb_strtoupper($payment->currency);
+                    $unmatched[$paymentCurrency] = ($unmatched[$paymentCurrency] ?? 0) + $payment->amount_minor;
+                }
             }
-        }
+        });
 
         $summaries = [];
 
@@ -125,35 +123,105 @@ final readonly class CreatorCommercialSummaryQuery
      */
     public function obligations(string $affiliateId, ?string $currency = null): array
     {
+        $result = [];
+
+        $this->streamObligations($affiliateId, $currency, function (CreatorObligationReconciliation $obligation) use (&$result): void {
+            $result[] = $obligation;
+        });
+
+        return $result;
+    }
+
+    /**
+     * @param  callable(CreatorObligationReconciliation $obligation, NetworkConversionLeg $root, Collection<int, CreatorPayment> $payments): void  $onObligation
+     */
+    private function streamObligations(string $affiliateId, ?string $currency, callable $onObligation, ?CarbonImmutable $cutoff = null): void
+    {
+        $cutoff ??= CarbonImmutable::now();
+
         $query = NetworkConversionLeg::query()
             ->where('affiliate_id', $affiliateId)
-            ->whereNull('parent_leg_id')
-            ->orderBy('occurred_at')
-            ->orderBy('id');
+            ->whereNull('parent_leg_id');
 
         if ($currency !== null && $currency !== '') {
             $query->where('commission_currency', mb_strtoupper($currency));
         }
 
-        $roots = $query->get();
-        $rootIds = $roots->modelKeys();
-        $adjustments = $this->childrenFor($rootIds);
-        $manualPayments = $this->paymentsFor($affiliateId, $rootIds);
-        $result = [];
-        $now = CarbonImmutable::now();
+        $this->chunkRoots($query, function (EloquentCollection $roots) use ($affiliateId, $cutoff, $onObligation): void {
+            $rootIds = $roots->modelKeys();
+            $adjustments = $this->childrenFor($rootIds);
+            $manualPayments = $this->paymentsFor($affiliateId, $rootIds);
 
-        foreach ($roots as $root) {
-            $rootKey = (string) $root->getKey();
-            $children = $adjustments->get($rootKey, collect())->filter(fn (NetworkConversionLeg $child): bool => $this->matchesRoot($child, $root));
-            $payments = $manualPayments->get($rootKey, collect());
-            $ledgerEvidence = $root->payout_operator === PayoutOperator::AffiliateLedger
-                ? $this->ledgerEvidenceFor($root, $now)
-                : [];
+            foreach ($roots as $root) {
+                $rootKey = (string) $root->getKey();
+                $children = $adjustments->get($rootKey, collect())->filter(fn (NetworkConversionLeg $child): bool => $this->matchesRoot($child, $root));
+                $payments = $manualPayments->get($rootKey, collect());
+                $ledgerEvidence = $root->payout_operator === PayoutOperator::AffiliateLedger
+                    ? $this->ledgerEvidenceFor($root, $cutoff)
+                    : [];
 
-            $result[] = $this->reconcile($root, $children, $payments, $ledgerEvidence, $now);
+                $onObligation($this->reconcile($root, $children, $payments, $ledgerEvidence, $cutoff), $root, $payments);
+            }
+        });
+    }
+
+    /**
+     * @param  Builder<NetworkConversionLeg>  $query
+     * @param  callable(EloquentCollection<int, NetworkConversionLeg> $roots): void  $onChunk
+     */
+    private function chunkRoots(Builder $query, callable $onChunk): void
+    {
+        $fetchPage = static function (?CarbonImmutable $occurredAt, ?string $id) use ($query): EloquentCollection {
+            $page = clone $query;
+
+            if ($occurredAt !== null && $id !== null) {
+                $page->where(static fn (Builder $query): Builder => $query
+                    ->where('occurred_at', '>', $occurredAt)
+                    ->orWhere(static fn (Builder $query): Builder => $query
+                        ->where('occurred_at', $occurredAt)
+                        ->where('id', '>', $id)));
+            }
+
+            return $page->orderBy('occurred_at')->orderBy('id')->limit(500)->get();
+        };
+
+        $roots = $fetchPage(null, null);
+
+        while ($roots->isNotEmpty()) {
+            $onChunk($roots);
+
+            if ($roots->count() < 500) {
+                return;
+            }
+
+            $last = $roots->last();
+            $roots = $fetchPage($last->occurred_at, (string) $last->getKey());
+        }
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function unmatchedWithoutVisibleRoot(string $affiliateId): array
+    {
+        $rows = CreatorPayment::query()
+            ->where('affiliate_id', $affiliateId)
+            ->whereNotIn('leg_id', NetworkConversionLeg::query()
+                ->where('affiliate_id', $affiliateId)
+                ->whereNull('parent_leg_id')
+                ->select('id'))
+            ->selectRaw('UPPER(currency) AS currency, SUM(amount_minor) AS amount_minor')
+            ->groupByRaw('UPPER(currency)')
+            ->toBase()
+            ->get();
+
+        $unmatched = [];
+
+        foreach ($rows as $row) {
+            $unmatched[mb_strtoupper((string) $row->currency)] = (int) $row->amount_minor;
         }
 
-        return $result;
+        return $unmatched;
     }
 
     /**
@@ -319,25 +387,26 @@ final readonly class CreatorCommercialSummaryQuery
     public function breakdown(string $affiliateId, ?string $currency = null): array
     {
         $grouped = [];
-        $obligations = $this->obligations($affiliateId, $currency);
+        $order = [];
 
-        foreach ($obligations as $obligation) {
+        $this->streamObligations($affiliateId, $currency, function (CreatorObligationReconciliation $obligation) use (&$grouped, &$order): void {
             $key = $obligation->siteId . '|' . $obligation->offerId . '|' . $obligation->payoutOperator->value . '|' . $obligation->currency;
-            $grouped[$key] ??= ['count' => 0, 'net' => 0, 'paid' => 0, 'outstanding' => 0];
+
+            if (! isset($grouped[$key])) {
+                $grouped[$key] = ['obligation' => $obligation, 'count' => 0, 'net' => 0, 'paid' => 0, 'outstanding' => 0];
+                $order[] = $key;
+            }
+
             $grouped[$key]['count']++;
             $grouped[$key]['net'] += $obligation->netPayoutMinor;
             $grouped[$key]['paid'] += $obligation->verifiedPaidMinor;
             $grouped[$key]['outstanding'] += $obligation->outstandingMinor;
-        }
+        });
 
         $result = [];
 
-        foreach ($obligations as $obligation) {
-            $key = $obligation->siteId . '|' . $obligation->offerId . '|' . $obligation->payoutOperator->value . '|' . $obligation->currency;
-
-            if (isset($result[$key])) {
-                continue;
-            }
+        foreach ($order as $key) {
+            $obligation = $grouped[$key]['obligation'];
 
             $result[$key] = new CreatorEarningsBreakdown(
                 siteId: $obligation->siteId,
@@ -361,140 +430,125 @@ final readonly class CreatorCommercialSummaryQuery
         }
 
         $currency = mb_strtoupper($currency);
-        $roots = NetworkConversionLeg::query()
+        $before = static fn (CarbonImmutable $at, CarbonImmutable $cutoff, bool $inclusive): bool => $inclusive ? $at->lte($cutoff) : $at->lt($cutoff);
+        $opening = 0;
+        $openingOverpaid = 0;
+        $closing = 0;
+        $closingOverpaid = 0;
+        $earned = 0;
+        $reversed = 0;
+        $paidInPeriod = 0;
+        $periodObligations = [];
+
+        $this->chunkRoots(NetworkConversionLeg::query()
             ->where('affiliate_id', $affiliateId)
             ->whereNull('parent_leg_id')
             ->where('commission_currency', $currency)
             ->where('occurred_at', '<=', $periodEnd)
-            ->whereNotIn('status', [LegStatus::Provisional->value, LegStatus::Superseded->value])
-            ->get();
-        $rootIds = $roots->modelKeys();
-        $children = $this->childrenFor($rootIds);
-        $payments = $this->paymentsFor($affiliateId, $rootIds);
-        $ledgerEvidence = [];
+            ->whereNotIn('status', [LegStatus::Provisional->value, LegStatus::Superseded->value]), function (EloquentCollection $roots) use ($affiliateId, $periodStart, $periodEnd, $before, &$opening, &$openingOverpaid, &$closing, &$closingOverpaid, &$earned, &$reversed, &$paidInPeriod, &$periodObligations): void {
+                $rootIds = $roots->modelKeys();
+                $children = $this->childrenFor($rootIds);
+                $payments = $this->paymentsFor($affiliateId, $rootIds);
+                $ledgerEvidence = [];
 
-        foreach ($roots as $root) {
-            $rootKey = (string) $root->getKey();
-            $children->put($rootKey, $children->get($rootKey, collect())->filter(fn (NetworkConversionLeg $child): bool => $this->matchesRoot($child, $root)));
+                foreach ($roots as $root) {
+                    $rootKey = (string) $root->getKey();
+                    $children->put($rootKey, $children->get($rootKey, collect())->filter(fn (NetworkConversionLeg $child): bool => $this->matchesRoot($child, $root)));
 
-            if ($root->payout_operator !== PayoutOperator::AffiliateLedger) {
-                continue;
-            }
+                    if ($root->payout_operator !== PayoutOperator::AffiliateLedger) {
+                        continue;
+                    }
 
-            $evidence = $this->ledgerEvidenceFor($root, $periodEnd);
+                    $evidence = $this->ledgerEvidenceFor($root, $periodEnd);
 
-            if ($evidence === null) {
-                throw new RuntimeException('AffiliateLedger payout evidence cannot be attested for statement period edges.');
-            }
+                    if ($evidence === null) {
+                        throw new RuntimeException('AffiliateLedger payout evidence cannot be attested for statement period edges.');
+                    }
 
-            $ledgerEvidence[$rootKey] = $evidence;
-        }
-
-        $before = static fn (CarbonImmutable $at, CarbonImmutable $cutoff, bool $inclusive): bool => $inclusive ? $at->lte($cutoff) : $at->lt($cutoff);
-
-        $entitlementAsOf = function (NetworkConversionLeg $root, CarbonImmutable $cutoff, bool $inclusive) use ($children, $before): int {
-            if (! $before($root->occurred_at, $cutoff, $inclusive)) {
-                return 0;
-            }
-
-            $net = (int) $root->payout_minor;
-
-            foreach ($children->get((string) $root->getKey(), collect()) as $child) {
-                if (($child->adjustment_sequence !== null || $child->status === LegStatus::Reversed) && $before($child->occurred_at, $cutoff, $inclusive)) {
-                    $net += (int) $child->payout_minor;
-                }
-            }
-
-            return $net;
-        };
-
-        $paidAsOf = function (NetworkConversionLeg $root, CarbonImmutable $cutoff, bool $inclusive) use ($payments, $ledgerEvidence, $before): int {
-            $paid = 0;
-            $rootKey = (string) $root->getKey();
-
-            foreach ($payments->get($rootKey, collect()) as $payment) {
-                if ($payment->matchesLeg($root) && $before($payment->confirmed_at, $cutoff, $inclusive)) {
-                    $paid += (int) $payment->amount_minor;
-                }
-            }
-
-            foreach ($ledgerEvidence[$rootKey] ?? [] as $evidence) {
-                if ($before($evidence->paidAt, $cutoff, $inclusive)) {
-                    $paid += $evidence->amountMinor;
-                }
-            }
-
-            return $paid;
-        };
-
-        $asOf = function (CarbonImmutable $cutoff, bool $inclusive) use ($roots, $entitlementAsOf, $paidAsOf): array {
-            $outstanding = 0;
-            $overpaid = 0;
-
-            foreach ($roots as $root) {
-                $net = $entitlementAsOf($root, $cutoff, $inclusive) - $paidAsOf($root, $cutoff, $inclusive);
-                $outstanding += max(0, $net);
-                $overpaid += max(0, -$net);
-            }
-
-            return [$outstanding, $overpaid];
-        };
-
-        [$opening, $openingOverpaid] = $asOf($periodStart, false);
-        [$closing, $closingOverpaid] = $asOf($periodEnd, true);
-        $earned = 0;
-        $reversed = 0;
-
-        foreach ($roots as $root) {
-            if ($root->occurred_at->betweenIncluded($periodStart, $periodEnd)) {
-                $earned += (int) $root->payout_minor;
-            }
-        }
-
-        foreach ($roots as $root) {
-            foreach ($children->get((string) $root->getKey(), collect()) as $child) {
-                if (! $child->occurred_at->betweenIncluded($periodStart, $periodEnd)) {
-                    continue;
+                    $ledgerEvidence[$rootKey] = $evidence;
                 }
 
-                $payoutMinor = (int) $child->payout_minor;
+                $entitlementAsOf = function (NetworkConversionLeg $root, CarbonImmutable $cutoff, bool $inclusive) use ($children, $before): int {
+                    if (! $before($root->occurred_at, $cutoff, $inclusive)) {
+                        return 0;
+                    }
 
-                if ($child->adjustment_sequence !== null) {
-                    $earned += $payoutMinor;
-                } elseif ($child->status === LegStatus::Reversed && isset($child->metadata['reverses_id'])) {
-                    $reversed += abs($payoutMinor);
+                    $net = (int) $root->payout_minor;
+
+                    foreach ($children->get((string) $root->getKey(), collect()) as $child) {
+                        if (($child->adjustment_sequence !== null || $child->status === LegStatus::Reversed) && $before($child->occurred_at, $cutoff, $inclusive)) {
+                            $net += (int) $child->payout_minor;
+                        }
+                    }
+
+                    return $net;
+                };
+
+                $paidAsOf = function (NetworkConversionLeg $root, CarbonImmutable $cutoff, bool $inclusive) use ($payments, $ledgerEvidence, $before): int {
+                    $paid = 0;
+                    $rootKey = (string) $root->getKey();
+
+                    foreach ($payments->get($rootKey, collect()) as $payment) {
+                        if ($payment->matchesLeg($root) && $before($payment->confirmed_at, $cutoff, $inclusive)) {
+                            $paid += (int) $payment->amount_minor;
+                        }
+                    }
+
+                    foreach ($ledgerEvidence[$rootKey] ?? [] as $evidence) {
+                        if ($before($evidence->paidAt, $cutoff, $inclusive)) {
+                            $paid += $evidence->amountMinor;
+                        }
+                    }
+
+                    return $paid;
+                };
+
+                foreach ($roots as $root) {
+                    $openingNet = $entitlementAsOf($root, $periodStart, false) - $paidAsOf($root, $periodStart, false);
+                    $opening += max(0, $openingNet);
+                    $openingOverpaid += max(0, -$openingNet);
+
+                    $closingNet = $entitlementAsOf($root, $periodEnd, true) - $paidAsOf($root, $periodEnd, true);
+                    $closing += max(0, $closingNet);
+                    $closingOverpaid += max(0, -$closingNet);
+
+                    if ($root->occurred_at->betweenIncluded($periodStart, $periodEnd)) {
+                        $earned += (int) $root->payout_minor;
+                    }
+
+                    $rootKey = (string) $root->getKey();
+
+                    foreach ($children->get($rootKey, collect()) as $child) {
+                        if (! $child->occurred_at->betweenIncluded($periodStart, $periodEnd)) {
+                            continue;
+                        }
+
+                        $payoutMinor = (int) $child->payout_minor;
+
+                        if ($child->adjustment_sequence !== null) {
+                            $earned += $payoutMinor;
+                        } elseif ($child->status === LegStatus::Reversed && isset($child->metadata['reverses_id'])) {
+                            $reversed += abs($payoutMinor);
+                        }
+                    }
+
+                    foreach ($payments->get($rootKey, collect()) as $payment) {
+                        if ($payment->matchesLeg($root) && $payment->confirmed_at->betweenIncluded($periodStart, $periodEnd)) {
+                            $paidInPeriod += (int) $payment->amount_minor;
+                        }
+                    }
+
+                    foreach ($ledgerEvidence[$rootKey] ?? [] as $evidence) {
+                        if ($evidence->paidAt->betweenIncluded($periodStart, $periodEnd)) {
+                            $paidInPeriod += $evidence->amountMinor;
+                        }
+                    }
+
+                    if ($root->occurred_at->betweenIncluded($periodStart, $periodEnd)) {
+                        $periodObligations[] = $this->reconcile($root, $children->get($rootKey, collect()), $payments->get($rootKey, collect()), $ledgerEvidence[$rootKey] ?? [], $periodEnd);
+                    }
                 }
-            }
-        }
-
-        $paidInPeriod = 0;
-
-        foreach ($roots as $root) {
-            $rootKey = (string) $root->getKey();
-
-            foreach ($payments->get($rootKey, collect()) as $payment) {
-                if ($payment->matchesLeg($root) && $payment->confirmed_at->betweenIncluded($periodStart, $periodEnd)) {
-                    $paidInPeriod += (int) $payment->amount_minor;
-                }
-            }
-
-            foreach ($ledgerEvidence[$rootKey] ?? [] as $evidence) {
-                if ($evidence->paidAt->betweenIncluded($periodStart, $periodEnd)) {
-                    $paidInPeriod += $evidence->amountMinor;
-                }
-            }
-        }
-
-        $periodObligations = [];
-
-        foreach ($roots as $root) {
-            if (! $root->occurred_at->betweenIncluded($periodStart, $periodEnd)) {
-                continue;
-            }
-
-            $rootKey = (string) $root->getKey();
-            $periodObligations[] = $this->reconcile($root, $children->get($rootKey, collect()), $payments->get($rootKey, collect()), $ledgerEvidence[$rootKey] ?? [], $periodEnd);
-        }
+            });
 
         return new CreatorEarningsStatement(
             affiliateId: $affiliateId,

@@ -8,12 +8,14 @@ use AIArmada\AffiliateNetwork\Contracts\ManagedProgramCommission;
 use AIArmada\AffiliateNetwork\Contracts\ProgramAttributionAuthority;
 use AIArmada\AffiliateNetwork\Data\ExternalServiceSubject;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
+use AIArmada\AffiliateNetwork\Data\PostbackEventType;
 use AIArmada\AffiliateNetwork\Data\VerifiedManagedCorrection;
 use AIArmada\AffiliateNetwork\Events\ConversionAdjusted;
 use AIArmada\AffiliateNetwork\Exceptions\AffiliatesNotInstalled;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLegOwnerQuery;
+use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
@@ -27,6 +29,7 @@ final class AdjustConversionLeg
         private readonly AttributionApi $attribution,
         private readonly ResolveLegOwnerQuery $owners,
         private readonly PropagateLedgerAdjustment $propagation,
+        private readonly ?PostbacksApi $postbacks = null,
     ) {}
 
     public function execute(
@@ -308,6 +311,9 @@ final class AdjustConversionLeg
         }, attempts: 3);
 
         if (! $adjustment->wasRecentlyCreated) {
+            $postbacks = $this->postbacks ?? (app()->bound(PostbacksApi::class) ? app(PostbacksApi::class) : null);
+            $postbacks?->enqueueForLeg($adjustment->toSnapshot(), PostbackEventType::ConversionAdjusted);
+
             return $adjustment;
         }
 

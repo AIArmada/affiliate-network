@@ -10,6 +10,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Queue\SerializesModels;
 
 final class DeliverCreatorPostbackJob implements ShouldQueue
@@ -24,7 +25,7 @@ final class DeliverCreatorPostbackJob implements ShouldQueue
     public function __construct(
         public readonly string $deliveryId,
     ) {
-        $this->tries = max(1, (int) config('affiliate-network.creator_postbacks.max_attempts', 3)) + 2;
+        $this->tries = max(1, (int) config('affiliate-network.creator_postbacks.max_attempts', 3));
     }
 
     public function handle(DeliverCreatorPostback $deliver): void
@@ -32,7 +33,28 @@ final class DeliverCreatorPostbackJob implements ShouldQueue
         try {
             $deliver->execute($this->deliveryId);
         } catch (PostbackDeliveryInProgress $exception) {
-            $this->release($exception->retryAfterSeconds);
+            if ($this->job === null || $this->job instanceof SyncJob) {
+                return;
+            }
+
+            $queue = $this->queue;
+            $configuredQueue = config('affiliate-network.creator_postbacks.queue');
+
+            if (! is_string($queue) || $queue === '') {
+                $queue = is_string($configuredQueue) && $configuredQueue !== '' ? $configuredQueue : null;
+            }
+
+            $replacement = self::dispatch($this->deliveryId)->delay($exception->retryAfterSeconds);
+
+            if ($queue !== null) {
+                $replacement->onQueue($queue);
+            }
+
+            if ($this->connection !== null) {
+                $replacement->onConnection($this->connection);
+            }
+
+            $this->delete();
         }
     }
 

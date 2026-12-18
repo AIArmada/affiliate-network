@@ -86,6 +86,15 @@ final class EloquentEnrollmentApi implements ApplicationSignalReader, Enrollment
         return $this->query->averageApprovalHoursForOffer($offerId, $since);
     }
 
+    /**
+     * @param  list<string>  $offerIds
+     * @return array<string, float|null>
+     */
+    public function averageApprovalHoursForOffers(array $offerIds, CarbonImmutable $since): array
+    {
+        return $this->query->averageApprovalHoursForOffers($offerIds, $since);
+    }
+
     public function countPendingApplicationsUnscoped(): int
     {
         return AffiliateOfferApplication::withoutGlobalScope(ScopesByBelongsToOwner::class)->where('status', ApplicationStatus::Pending)->count();

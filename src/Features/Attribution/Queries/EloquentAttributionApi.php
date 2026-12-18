@@ -17,6 +17,7 @@ use AIArmada\Links\Models\Link;
 use AIArmada\Links\Models\LinkClick;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
+use LogicException;
 
 final class EloquentAttributionApi implements AttributionApi
 {
@@ -135,6 +136,53 @@ final class EloquentAttributionApi implements AttributionApi
                 'conversions' => (int) $row['conversions'],
                 'revenue_minor' => (int) $row['revenue_minor'],
             ];
+        }
+
+        return $totals;
+    }
+
+    /**
+     * @param  array<int, string>  $offerIds
+     * @return array<string, int>
+     */
+    public function offerLinkClicksSince(array $offerIds, CarbonImmutable $since): array
+    {
+        $totals = [];
+
+        foreach ($offerIds as $offerId) {
+            $totals[(string) $offerId] = 0;
+        }
+
+        if ($totals === []) {
+            return [];
+        }
+
+        if ((new AffiliateOfferLink)->getConnection() !== (new LinkClick)->getConnection()) {
+            throw new LogicException('Windowed offer click reporting requires a shared Links connection.');
+        }
+
+        $linkTable = (new AffiliateOfferLink)->getTable();
+        $clickTable = (new LinkClick)->getTable();
+        $trackedTable = (new Link)->getTable();
+        $trackedAlias = 'tracked_link_clicks_source';
+
+        $rows = LinkClick::query()
+            ->withoutOwnerScope()
+            ->join($linkTable, $linkTable . '.link_id', '=', $clickTable . '.link_id')
+            ->join($trackedTable . ' AS ' . $trackedAlias, $trackedAlias . '.id', '=', $clickTable . '.link_id')
+            ->whereIn($linkTable . '.offer_id', array_keys($totals))
+            ->where($clickTable . '.occurred_at', '>=', $since)
+            ->where($clickTable . '.is_bot', false)
+            ->whereColumn($clickTable . '.subject_type', $trackedAlias . '.subject_type')
+            ->whereColumn($clickTable . '.subject_id', $trackedAlias . '.subject_id')
+            ->select($linkTable . '.offer_id AS offer_id')
+            ->selectRaw('COUNT(*) AS clicks')
+            ->groupBy($linkTable . '.offer_id')
+            ->get();
+
+        foreach ($rows as $row) {
+            /** @var array{offer_id: string, clicks: int|string} $row */
+            $totals[(string) $row['offer_id']] = (int) $row['clicks'];
         }
 
         return $totals;

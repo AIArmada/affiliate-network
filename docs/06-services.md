@@ -124,7 +124,9 @@ result is auto-approved.
 
 Adjustments reserve or release merchant prepaid funding in the same transaction as their ledger companion. Positive adjustments must respect merchant spend and offer payout caps; they do not consume another conversion slot. Monetary cap totals include signed adjustment companions in their posting period but not reversal companions, retaining the existing gross conversion-count policy.
 
-`LockMaturedLegs` locks and automatically fulfills each leg in one transaction: a fulfillment failure rolls that leg back to pending, does not block other matured legs, and the run ends with a `RuntimeException` naming the failed count so schedulers can alert; the next run retries the failed legs. `GenerateMerchantStatement` throws `InvalidArgumentException` when no billable legs exist for the site, currency and period instead of minting an empty statement; the statements command skips such groups.
+`LockMaturedLegs` locks and automatically fulfills each leg in one transaction: a fulfillment failure rolls that leg back to pending, does not block other matured legs, and the run ends with a `RuntimeException` naming the failed count so schedulers can alert; the next run retries the failed legs. `ConversionLocked` is dispatched inside that same transaction, so a listener failure (including creator-postback enqueueing) also rolls the leg back to pending instead of leaving a committed locked leg whose notification was lost; the creator-postback job itself is dispatched after commit. `GenerateMerchantStatement` throws `InvalidArgumentException` when no billable legs exist for the site, currency and period instead of minting an empty statement; the statements command skips such groups.
+
+`CreatorCommercialSummaryQuery` processes roots in keyset-paginated chunks of 500 ordered by `(occurred_at, id)` (children and manual payments are loaded per chunk), so `for()`, `breakdown()` and the period totals in `statementForPeriod()` aggregate without materializing the affiliate's lifetime ledger and without offset shifts when roots are inserted behind the cursor during the read; `obligations()` still returns one reconciliation per root by contract. Per-obligation AffiliateLedger evidence is still attested per root through `CreatorPayoutEvidenceReader` — its query count is proportional to AffiliateLedger roots in the read, which the per-obligation evidence contract does not batch. Offer metrics count clicks from timestamped human `LinkClick` rows inside the reporting window, matching the windowed conversions, revenue and payout they are divided into; the lifetime `clicks` counter on `AffiliateOfferLink` has no timestamps and is not windowed or prorated.
 
 ### Postbacks
 
@@ -145,7 +147,7 @@ Adjustments reserve or release merchant prepaid funding in the same transaction 
 | `LedgerReconciliationQuery` | `reconcileLink(string $linkId): array`; `reconcileOffer(string $offerId): array`; `computeCounters(string $linkId): array` |
 | `MerchantReceivablesQuery` | `execute(): array` |
 | `ResolveLegOwnerQuery` | `forLeg(NetworkConversionLeg $leg): ?Model` |
-| `ApplicationStatusQuery` | `isApprovedForOffer`, `isApprovedForOfferUnscoped`, `hasAppliedForOffer`, `applicationStatusForOffer`, `applicationStatusMap`, `approvedOfferIds`, `activeAgreementFor`, `averageApprovalHoursForOffer` |
+| `ApplicationStatusQuery` | `isApprovedForOffer`, `isApprovedForOfferUnscoped`, `hasAppliedForOffer`, `applicationStatusForOffer`, `applicationStatusMap`, `approvedOfferIds`, `activeAgreementFor`, `averageApprovalHoursForOffer`, `averageApprovalHoursForOffers` |
 | `ApplyToOffer` reads through `CatalogApi`/`SitesApi` — no direct model queries |
 | `CreativePayloadQuery` | `execute(string $creativeId, string $linkId): array` |
 | `LinkStatsQuery` | `execute(string $linkId): array` |
@@ -189,7 +191,8 @@ use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 `applicationStatusMap(string $affiliateId, array $offerIds): array`,
 `approvedOfferIds(string $affiliateId, int $limit = 500): array`,
 `activeAgreementFor(string $offerId, string $affiliateId, ?CarbonImmutable $at = null): ?AgreementTerms`,
-`deleteForOffer(string): void`, `averageApprovalHoursForOffer(string, CarbonImmutable): ?float`.
+`deleteForOffer(string): void`, `averageApprovalHoursForOffer(string, CarbonImmutable): ?float`,
+`averageApprovalHoursForOffers(list<string>, CarbonImmutable): array`.
 
 ### AttributionApi
 `findLinkByIdUnscoped(string): ?OfferLinkRecord`, `resolveLinkBySlug(string): ?OfferLinkRecord`,
@@ -197,7 +200,8 @@ use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 `resolveCouponForSite(string $siteId, string $code, ?CarbonImmutable $at = null): ?OfferCouponRecord`,
 `recordLinkCounters(string, int, int = 1): void`, `setLinkCounters(string, int, int): void`,
 `linkStats(string): array`, `offerLinkIds(string): array`,
-`offerLinkTotals(array): array`, `deleteForOffer(string): void`.
+`offerLinkTotals(array): array`, `offerLinkClicksSince(array, CarbonImmutable): array`,
+`deleteForOffer(string): void`.
 
 ### LedgerApi
 `isOfferCapped(string $offerId, ?string $affiliateId = null, int $proposedPayoutMinor = 0): ?string`,

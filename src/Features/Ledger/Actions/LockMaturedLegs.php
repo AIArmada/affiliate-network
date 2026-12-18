@@ -10,6 +10,7 @@ use AIArmada\AffiliateNetwork\Data\NetworkLegSnapshot;
 use AIArmada\AffiliateNetwork\Events\ConversionLocked;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLegOwnerQuery;
+use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
@@ -27,6 +28,7 @@ final class LockMaturedLegs
         private readonly Fulfillment $fulfillment,
         private readonly FulfillConversionLeg $fulfillConversionLeg,
         private readonly ResolveLegOwnerQuery $owners,
+        private readonly ?PostbacksApi $postbacks = null,
     ) {}
 
     /**
@@ -79,6 +81,18 @@ final class LockMaturedLegs
                     }
                 }
             });
+
+        if ($offerId === null) {
+            $postbacks = $this->postbacks ?? (app()->bound(PostbacksApi::class) ? app(PostbacksApi::class) : null);
+
+            if ($postbacks !== null) {
+                try {
+                    $postbacks->redriveStuckDeliveries();
+                } catch (Throwable $exception) {
+                    $failures[] = $exception;
+                }
+            }
+        }
 
         if ($failures !== []) {
             throw new RuntimeException(sprintf('Maturity locking failed for %d leg(s); locked legs were committed and failed legs remain pending for retry.', count($failures)), previous: $failures[0]);
@@ -140,19 +154,14 @@ final class LockMaturedLegs
             $this->fulfillIfEligible((string) $leg->getKey());
             $leg->refresh();
 
-            return $leg->toSnapshot();
+            $finalSnapshot = $leg->toSnapshot();
+
+            event(new ConversionLocked($finalSnapshot));
+
+            return $finalSnapshot;
         });
 
-        if ($snapshot === null) {
-            return null;
-        }
-
-        $fresh = NetworkConversionLeg::query()->withoutGlobalScopes()->whereKey($snapshot->id)->first();
-        $finalSnapshot = $fresh instanceof NetworkConversionLeg ? $fresh->toSnapshot() : $snapshot;
-
-        event(new ConversionLocked($finalSnapshot));
-
-        return $snapshot->id;
+        return $snapshot?->id;
     }
 
     private function fulfillIfEligible(string $legId): void

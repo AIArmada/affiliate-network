@@ -9,6 +9,7 @@ use AIArmada\AffiliateNetwork\Contracts\ProgramAttributionAuthority;
 use AIArmada\AffiliateNetwork\Data\ExternalServiceSubject;
 use AIArmada\AffiliateNetwork\Data\LegStatus;
 use AIArmada\AffiliateNetwork\Data\PayoutOperator;
+use AIArmada\AffiliateNetwork\Data\PostbackEventType;
 use AIArmada\AffiliateNetwork\Data\VerifiedManagedCorrection;
 use AIArmada\AffiliateNetwork\Events\ConversionReversed;
 use AIArmada\AffiliateNetwork\Exceptions\AffiliatesNotInstalled;
@@ -16,6 +17,7 @@ use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\MerchantFundingReservation;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
 use AIArmada\AffiliateNetwork\Features\Ledger\Queries\ResolveLegOwnerQuery;
+use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
@@ -29,6 +31,7 @@ final class ReverseConversionLeg
         private readonly AttributionApi $attribution,
         private readonly ResolveLegOwnerQuery $owners,
         private readonly ?NetworkLedger $ledger = null,
+        private readonly ?PostbacksApi $postbacks = null,
     ) {}
 
     public function execute(string $legId, string $reason, ?VerifiedManagedCorrection $sourceCorrection = null, bool $remote = false, ?string $authorizedSiteId = null, bool $dryRun = false): NetworkConversionLeg
@@ -222,6 +225,9 @@ final class ReverseConversionLeg
 
         if ($reversal->wasRecentlyCreated && ! $dryRun) {
             event(new ConversionReversed($original->toSnapshot(), $reversal->toSnapshot(), $reason));
+        } elseif (! $dryRun) {
+            $postbacks = $this->postbacks ?? (app()->bound(PostbacksApi::class) ? app(PostbacksApi::class) : null);
+            $postbacks?->enqueueForLeg($reversal->toSnapshot(), PostbackEventType::ConversionReversed);
         }
 
         return $reversal;
