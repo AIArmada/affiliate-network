@@ -68,7 +68,8 @@ called from catalog sync.
 | `InviteAffiliateToOffer` | `execute(string $offerId, ?string $affiliateId = null, ?string $invitedBy = null, ?CarbonImmutable $expiresAt = null, bool $autoApprove = true, array $metadata = []): AffiliateOfferInvitation` |
 | `AcceptOfferInvitation` | `execute(string $token, string $affiliateId, ?string $reason = null): AffiliateOfferApplication` |
 | `RevokeOfferInvitation` | `execute(AffiliateOfferInvitation $invitation): AffiliateOfferInvitation` |
-| `ProposeOfferAgreement` | `execute(string $offerId, string $affiliateId, array $data): AffiliateOfferAgreement` |
+| `ProposeOfferAgreement` | `execute(string $offerId, string $affiliateId, array $data, ?string $renewedFromId = null, ?string $actorReference = null): AffiliateOfferAgreement` |
+| `RenewOfferAgreement` | `execute(string $agreementId, array $overrides = [], ?string $actorReference = null): AffiliateOfferAgreement` |
 | `TerminateOfferAgreement/RejectOfferAgreement` | `execute(AffiliateOfferAgreement $deal): AffiliateOfferAgreement` |
 | `DeleteOfferEnrollments` | `execute(string $offerId): void` |
 

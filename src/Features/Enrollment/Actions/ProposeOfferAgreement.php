@@ -87,10 +87,20 @@ final class ProposeOfferAgreement
                 }
             }
 
-            if ($renewedFromId !== null && (! Str::isUuid($renewedFromId)
-                || ! AffiliateOfferAgreement::query()->withoutOwnerScope()->whereKey($renewedFromId)
-                    ->where('offer_id', $offerId)->where('affiliate_id', $affiliateId)->whereNotNull('accepted_at')->exists())) {
-                throw ValidationException::withMessages(['renewed_from_id' => 'Renewal requires an accepted agreement for the same offer and affiliate.']);
+            if ($renewedFromId !== null) {
+                $source = Str::isUuid($renewedFromId)
+                    ? AffiliateOfferAgreement::query()->whereKey($renewedFromId)->lockForUpdate()->first()
+                    : null;
+
+                $this->authorizer->assertCanManage($renewedFromId, $actorReference);
+
+                if ($source === null
+                    || $source->offer_id !== $offerId
+                    || $source->affiliate_id !== $affiliateId
+                    || $source->accepted_at === null
+                    || in_array($source->status, [AgreementStatus::Proposed, AgreementStatus::Rejected], true)) {
+                    throw ValidationException::withMessages(['renewed_from_id' => 'Renewal requires an accepted agreement for the same offer and affiliate.']);
+                }
             }
 
             $version = (int) AffiliateOfferAgreement::query()

@@ -4,37 +4,19 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Enrollment\Actions;
 
-use AIArmada\AffiliateNetwork\Contracts\CommercialAgreementAuthorizer;
-use AIArmada\AffiliateNetwork\Data\AgreementStatus;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferAgreement;
 use Carbon\CarbonImmutable;
-use Illuminate\Auth\Access\AuthorizationException;
-use InvalidArgumentException;
 
 final readonly class RenewOfferAgreement
 {
-    public function __construct(private ProposeOfferAgreement $propose, private readonly ?CommercialAgreementAuthorizer $authorizer = null) {}
+    public function __construct(private ProposeOfferAgreement $propose) {}
 
     /**
      * @param  array<string, mixed>  $overrides
      */
     public function execute(string $agreementId, array $overrides = [], ?string $actorReference = null): AffiliateOfferAgreement
     {
-        $actorReference = $actorReference === null ? null : mb_trim($actorReference);
-
-        if ($actorReference === null || $actorReference === '' || $this->authorizer === null) {
-            throw new AuthorizationException('Commercial agreement renewal authority is not configured for an actor.');
-        }
-
-        $this->authorizer->assertCanManage($agreementId, $actorReference);
-
         $source = AffiliateOfferAgreement::query()->whereKey($agreementId)->firstOrFail();
-
-        $this->authorizer->assertCanManage($agreementId, $actorReference);
-
-        if (in_array($source->status, [AgreementStatus::Proposed, AgreementStatus::Rejected], true)) {
-            throw new InvalidArgumentException('Only accepted, superseded or terminated agreements can be renewed.');
-        }
 
         $startInput = $overrides['starts_at'] ?? CarbonImmutable::now();
         $start = $startInput instanceof CarbonImmutable ? $startInput : CarbonImmutable::parse(is_string($startInput) ? $startInput : CarbonImmutable::now());
