@@ -26,7 +26,7 @@ use AIArmada\CommerceSupport\Support\OwnerContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use RuntimeException;
 
 final class ApplyToOffer
@@ -203,11 +203,7 @@ final class ApplyToOffer
 
                         return $application;
                     });
-                } catch (QueryException $exception) {
-                    if (! self::isUniqueConstraintViolation($exception)) {
-                        throw $exception;
-                    }
-
+                } catch (UniqueConstraintViolationException $exception) {
                     $raced = AffiliateOfferApplication::query()
                         ->where('offer_id', $offer->id)
                         ->where('affiliate_id', $affiliateId)
@@ -316,10 +312,5 @@ final class ApplyToOffer
         $invitation = $query->lockForUpdate()->first();
 
         return $invitation instanceof AffiliateOfferInvitation ? $invitation : null;
-    }
-
-    private static function isUniqueConstraintViolation(QueryException $exception): bool
-    {
-        return (string) ($exception->errorInfo[0] ?? $exception->getCode()) === '23505';
     }
 }

@@ -10,7 +10,7 @@ use AIArmada\AffiliateNetwork\Platform\DomainHostValidator;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -79,11 +79,7 @@ final class RegisterSite
                     'verification_token' => $this->freshToken(),
                     'catalog_url' => $validated['catalog_url'] ?? null,
                 ]);
-            } catch (QueryException $exception) {
-                if (! self::isUniqueConstraintViolation($exception)) {
-                    throw $exception;
-                }
-
+            } catch (UniqueConstraintViolationException) {
                 throw ValidationException::withMessages([
                     'domain' => 'This domain is already registered.',
                 ]);
@@ -100,10 +96,5 @@ final class RegisterSite
     private function freshToken(): string
     {
         return 'affiliatenetwork-verify-' . Str::random(32);
-    }
-
-    private static function isUniqueConstraintViolation(QueryException $exception): bool
-    {
-        return (string) ($exception->errorInfo[0] ?? $exception->getCode()) === '23505';
     }
 }

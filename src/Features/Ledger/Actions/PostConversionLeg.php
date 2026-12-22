@@ -31,7 +31,7 @@ use AIArmada\AffiliateNetwork\Features\Sites\Api\SitesApi;
 use AIArmada\AffiliateNetwork\Platform\AffiliateProfileGuard;
 use Carbon\CarbonImmutable;
 use Closure;
-use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
@@ -555,11 +555,7 @@ final class PostConversionLeg
 
                 return $created;
             }, attempts: 1);
-        } catch (QueryException $exception) {
-            if (! self::isUniqueViolation($exception)) {
-                throw $exception;
-            }
-
+        } catch (UniqueConstraintViolationException $exception) {
             $existing = $this->findByIdempotencyKey($idempotencyKey);
 
             if (! $existing instanceof NetworkConversionLeg) {
@@ -716,10 +712,5 @@ final class PostConversionLeg
         }
 
         return $budgetCurrency;
-    }
-
-    private static function isUniqueViolation(QueryException $exception): bool
-    {
-        return (string) ($exception->errorInfo[0] ?? $exception->getCode()) === '23505';
     }
 }
