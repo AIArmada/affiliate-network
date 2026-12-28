@@ -17,6 +17,7 @@ use AIArmada\AffiliateNetwork\Platform\AffiliateProfileGuard;
 use AIArmada\CommerceSupport\Support\OwnerContext;
 use AIArmada\CommerceSupport\Support\OwnerScopeConfigFactory;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Access\AuthorizationException;
 use RuntimeException;
 
 final class AssignOfferCoupon
@@ -78,6 +79,19 @@ final class AssignOfferCoupon
 
         if ($scope->enabled) {
             OwnerContext::assertResolvedOrExplicitGlobal($caller);
+        }
+
+        $identity = $this->identities->find($affiliateId);
+        $siteOwnerMatches = $scope->enabled && $caller !== null && $site !== null
+            && $site->ownerType === $caller->getMorphClass()
+            && (string) $site->ownerId === (string) $caller->getKey();
+        $actorMatchesAffiliate = auth()->id() !== null && $identity !== null
+            && ((string) $identity->userId === (string) auth()->id() || $identity->id === (string) auth()->id());
+        $affiliateAccessible = $this->identities->findAccessible($affiliateId) !== null;
+        $privilegedSystem = $scope->enabled && OwnerContext::isExplicitGlobal();
+
+        if ($scope->enabled && ! $siteOwnerMatches && ! $actorMatchesAffiliate && ! $affiliateAccessible && ! $privilegedSystem) {
+            throw new AuthorizationException('You are not authorized to assign coupons for this offer.');
         }
 
         $merchantAssignment = $scope->enabled && ! $singleUse && $caller !== null && $site !== null
@@ -164,7 +178,10 @@ final class AssignOfferCoupon
             return $issue();
         }
 
-        $identity = $this->identities->find($affiliateId) ?? throw new RuntimeException('Affiliate identity is unavailable.');
+        if ($identity === null) {
+            throw new RuntimeException('Affiliate identity is unavailable.');
+        }
+
         $creator = OwnerContext::fromTypeAndIdOrFail($identity->ownerType, $identity->ownerId);
 
         return OwnerContext::withOwner($creator, $issue);

@@ -10,6 +10,7 @@ use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Models\AffiliateOfferAgreement;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -23,6 +24,10 @@ final class TerminateOfferAgreement
 
         if ($actorReference === null || $actorReference === '' || $this->authorizer === null) {
             throw new AuthorizationException('Commercial agreement termination authority is not configured for an actor.');
+        }
+
+        if (mb_strlen($actorReference) > 255) {
+            throw ValidationException::withMessages(['actor_reference' => 'The terminating actor reference must not exceed 255 characters.']);
         }
 
         $this->authorizer->assertCanManage($agreementId, $actorReference);

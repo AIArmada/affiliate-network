@@ -22,27 +22,94 @@ final readonly class MerchantFundingSummaryQuery
     public function execute(?CarbonImmutable $at = null): array
     {
         $at ??= CarbonImmutable::now();
+        $sites = $this->sites->listAllUnscoped();
+        $siteIds = array_map(static fn ($site): string => $site->id, $sites);
         $summaries = [];
+        $currenciesBySite = [];
+        $fundingCurrencies = [];
 
-        foreach ($this->sites->listAllUnscoped() as $site) {
+        foreach ($sites as $site) {
             $fundingCurrency = mb_strtoupper((string) ($site->budgetCurrency ?? config('affiliate-network.currency.default', 'MYR')));
-            $currencies = array_unique([
-                $fundingCurrency,
-                ...MerchantFundingReservation::query()->withoutOwnerScope()->where('site_id', $site->id)->distinct()->pluck('currency')->all(),
-                ...NetworkConversionLeg::query()->withoutGlobalScopes()->where('site_id', $site->id)->distinct()->pluck('commission_currency')->all(),
-                ...MerchantStatement::query()->withoutGlobalScopes()->where('site_id', $site->id)->distinct()->pluck('currency')->all(),
-            ]);
+            $fundingCurrencies[$site->id] = $fundingCurrency;
+            $currenciesBySite[$site->id] = [$fundingCurrency => true];
+        }
 
-            foreach ($currencies as $currency) {
+        $reservationTotals = [];
+        $reservations = MerchantFundingReservation::query()->withoutOwnerScope()
+            ->whereIn('site_id', $siteIds)
+            ->selectRaw('site_id, currency, status, SUM(amount_minor) AS total_minor')
+            ->groupBy('site_id', 'currency', 'status')
+            ->get();
+
+        foreach ($reservations as $row) {
+            $siteId = (string) $row->site_id;
+            $currency = (string) $row->currency;
+            $key = $siteId . '|' . $currency;
+
+            if (! isset($currenciesBySite[$siteId])) {
+                $currenciesBySite[$siteId] = [];
+            }
+
+            $currenciesBySite[$siteId][$currency] = true;
+
+            if (in_array($row->status, ['reserved', 'consumed'], true)) {
+                $reservationTotals[$key][(string) $row->status] = (int) $row->getAttribute('total_minor');
+            }
+        }
+
+        $legCurrencies = NetworkConversionLeg::query()->withoutGlobalScopes()
+            ->whereIn('site_id', $siteIds)
+            ->select('site_id', 'commission_currency')
+            ->distinct()
+            ->get();
+
+        foreach ($legCurrencies as $row) {
+            $siteId = (string) $row->site_id;
+            $currency = (string) $row->commission_currency;
+
+            if (! isset($currenciesBySite[$siteId])) {
+                $currenciesBySite[$siteId] = [];
+            }
+
+            $currenciesBySite[$siteId][$currency] = true;
+        }
+
+        $statementCurrencies = MerchantStatement::query()->withoutGlobalScopes()
+            ->whereIn('site_id', $siteIds)
+            ->select('site_id', 'currency')
+            ->distinct()
+            ->get();
+
+        foreach ($statementCurrencies as $row) {
+            $siteId = (string) $row->site_id;
+            $currency = (string) $row->currency;
+
+            if (! isset($currenciesBySite[$siteId])) {
+                $currenciesBySite[$siteId] = [];
+            }
+
+            $currenciesBySite[$siteId][$currency] = true;
+        }
+
+        $exposure = app(ReserveConversionFunding::class)->openExposureMinorBySiteAndCurrency($siteIds);
+        $statementsByKey = [];
+
+        foreach (MerchantStatement::query()->withoutGlobalScopes()
+            ->whereIn('site_id', $siteIds)
+            ->where('status', SettlementStatus::Issued->value)
+            ->whereRaw('commission_minor > received_minor + credit_applied_minor')
+            ->get() as $statement) {
+            $key = (string) $statement->site_id . '|' . (string) $statement->currency;
+            $statementsByKey[$key][] = $statement;
+        }
+
+        foreach ($sites as $site) {
+            $fundingCurrency = $fundingCurrencies[$site->id];
+
+            foreach (array_keys($currenciesBySite[$site->id]) as $currency) {
+                $currency = (string) $currency;
                 $key = $site->id . '|' . $currency;
-                $reserved = (int) MerchantFundingReservation::query()->withoutOwnerScope()
-                    ->where('site_id', $site->id)->where('currency', $currency)->where('status', 'reserved')->sum('amount_minor');
-                $consumed = (int) MerchantFundingReservation::query()->withoutOwnerScope()
-                    ->where('site_id', $site->id)->where('currency', $currency)->where('status', 'consumed')->sum('amount_minor');
-                $exposure = app(ReserveConversionFunding::class)->openExposureMinor($site->id, $currency);
-                $statements = MerchantStatement::query()->withoutGlobalScopes()
-                    ->where('site_id', $site->id)->where('currency', $currency)->where('status', SettlementStatus::Issued->value)
-                    ->whereRaw('commission_minor > received_minor + credit_applied_minor')->get();
+                $statements = $statementsByKey[$key] ?? [];
                 $overdue = 0;
                 $aging = ['current' => 0, '1_30' => 0, '31_60' => 0, '61_90' => 0, '90_plus' => 0];
 
@@ -72,11 +139,11 @@ final readonly class MerchantFundingSummaryQuery
                     'owner_id' => $site->ownerId,
                     'currency' => $currency,
                     'prepaid_balance_minor' => $currency === $fundingCurrency ? $site->prepaidBalanceMinor : null,
-                    'reserved_minor' => $reserved,
-                    'consumed_minor' => $consumed,
-                    'exposure_minor' => $exposure,
+                    'reserved_minor' => (int) ($reservationTotals[$key]['reserved'] ?? 0),
+                    'consumed_minor' => (int) ($reservationTotals[$key]['consumed'] ?? 0),
+                    'exposure_minor' => $exposure[$key] ?? 0,
                     'exposure_limit_minor' => $site->exposureLimitMinor,
-                    'unresolved_statements' => $statements->count(),
+                    'unresolved_statements' => count($statements),
                     'overdue_minor' => $overdue,
                     'aging_minor' => $aging,
                 ];

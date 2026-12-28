@@ -24,26 +24,26 @@ final readonly class ManagedPromotionEligibility
 {
     public function __construct(private CatalogApi $catalog, private SitesApi $sites, private AffiliateIdentityResolver $identities, private EnrollmentApi $enrollments) {}
 
-    public function allows(string $offerId, string $affiliateId, ?string $trackingLinkId = null, ?string $publicLinkId = null): bool
+    public function allows(string $offerId, string $affiliateId, ?string $trackingLinkId = null, ?string $publicLinkId = null, ?CarbonImmutable $at = null): bool
     {
         if ($trackingLinkId === null && $publicLinkId === null) {
-            return $this->withEligible($offerId, $affiliateId, null);
+            return $this->withEligible($offerId, $affiliateId, null, $at);
         }
 
         return $this->withEligible($offerId, $affiliateId, fn (OfferRecord $offer, ?string $grantId): bool => $trackingLinkId !== null && $publicLinkId !== null
             && $offer->managedProgramId !== null && app()->bound(ManagedPromotionLinks::class)
-            && app(ManagedPromotionLinks::class)->isActive($trackingLinkId, $affiliateId, $publicLinkId, $offer->managedProgramId, $grantId));
+            && app(ManagedPromotionLinks::class)->isActive($trackingLinkId, $affiliateId, $publicLinkId, $offer->managedProgramId, $grantId), $at);
     }
 
     public function allowsCoupon(string $offerId, string $affiliateId, string $codeId, string $siteId, string $code, CarbonImmutable $at): bool
     {
         return $this->withEligible($offerId, $affiliateId, fn (OfferRecord $offer, ?string $grantId): bool => $offer->siteId === $siteId && $offer->managedProgramId !== null
             && app()->bound(ManagedPromotionCodes::class)
-            && app(ManagedPromotionCodes::class)->isActive($codeId, $affiliateId, $offer->managedProgramId, $siteId, $code, $at, $grantId));
+            && app(ManagedPromotionCodes::class)->isActive($codeId, $affiliateId, $offer->managedProgramId, $siteId, $code, $at, $grantId), $at);
     }
 
     /** @param (Closure(OfferRecord, ?string): bool)|null $check */
-    private function withEligible(string $offerId, string $affiliateId, ?Closure $check): bool
+    private function withEligible(string $offerId, string $affiliateId, ?Closure $check, ?CarbonImmutable $at = null): bool
     {
         $offer = $this->catalog->findOfferUnscoped($offerId);
 
@@ -62,19 +62,20 @@ final readonly class ManagedPromotionEligibility
 
         try {
             $owner = OwnerContext::fromTypeAndIdOrFail($identity->ownerType, $identity->ownerId);
-            $connection = (new AffiliateOfferLink)->getConnection();
+            $evaluatedAt = $at ?? CarbonImmutable::now();
+            $connectionIdentity = spl_object_id((new AffiliateOfferLink)->getConnection());
 
-            return OwnerContext::withOwner($owner, fn (): bool => $connection->transaction(function () use ($offer, $affiliateId, $connection, $check): bool {
-                $this->identities->lockForWrite($affiliateId, spl_object_id($connection));
-                $lockedOffer = $this->catalog->lockOfferUnscoped($offer->id, spl_object_id($connection));
-                $site = $this->sites->lockSiteUnscoped($offer->siteId, spl_object_id($connection));
-                if ($site === null || ! $site->isVerified() || $lockedOffer === null
-                    || $lockedOffer->siteId !== $site->id || $lockedOffer->managedProgramId !== $offer->managedProgramId
-                    || $lockedOffer->payoutOperator !== $offer->payoutOperator || ! $lockedOffer->isActiveAt(CarbonImmutable::now())) {
+            return OwnerContext::withOwner($owner, function () use ($offer, $affiliateId, $connectionIdentity, $check, $evaluatedAt): bool {
+                $currentOffer = $this->catalog->findOfferUnscoped($offer->id);
+                $site = $this->sites->findByIdUnscoped($offer->siteId);
+
+                if ($site === null || ! $site->isVerified() || $currentOffer === null
+                    || $currentOffer->siteId !== $site->id || $currentOffer->managedProgramId !== $offer->managedProgramId
+                    || $currentOffer->payoutOperator !== $offer->payoutOperator || ! $currentOffer->isActiveAt($evaluatedAt)) {
                     return false;
                 }
 
-                if (! $this->enrollments->allowsPromotionUnscoped($lockedOffer, $affiliateId, spl_object_id($connection))) {
+                if (! $this->enrollments->allowsPromotionUnscoped($currentOffer, $affiliateId)) {
                     return false;
                 }
 
@@ -83,16 +84,17 @@ final readonly class ManagedPromotionEligibility
                     $site->ownerType,
                     $site->ownerId,
                     $affiliateId,
-                    $lockedOffer->currency,
-                    CarbonImmutable::now(),
-                    spl_object_id($connection),
-                    $lockedOffer->siteId,
-                    $lockedOffer->id,
-                    $lockedOffer->payoutOperator->value,
+                    $currentOffer->currency,
+                    $evaluatedAt,
+                    $connectionIdentity,
+                    $currentOffer->siteId,
+                    $currentOffer->id,
+                    $currentOffer->payoutOperator->value,
+                    lock: false,
                 );
 
-                return $check === null || $check($lockedOffer, $grantId);
-            }));
+                return $check === null || $check($currentOffer, $grantId);
+            });
         } catch (AuthorizationException | InvalidArgumentException | ModelNotFoundException) {
             return false;
         }

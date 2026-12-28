@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Features\Ledger;
 
 use AIArmada\AffiliateNetwork\Contracts\AffiliateReferenceReader;
+use AIArmada\AffiliateNetwork\Events\ConversionLocked;
 use AIArmada\AffiliateNetwork\Events\NetworkConversionRecorded;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\ConversionSignalReader;
 use AIArmada\AffiliateNetwork\Features\Ledger\Api\LedgerApi;
@@ -39,6 +40,7 @@ final class FeatureServiceProvider extends ServiceProvider
         $this->loadRoutes();
 
         Event::listen(NetworkConversionRecorded::class, NotifyNetworkConversion::class);
+        Event::listen(ConversionLocked::class, NotifyNetworkConversion::class);
     }
 
     private function loadRoutes(): void

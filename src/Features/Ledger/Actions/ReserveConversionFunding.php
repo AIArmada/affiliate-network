@@ -373,6 +373,75 @@ final readonly class ReserveConversionFunding
         });
     }
 
+    /**
+     * @param  list<string>  $siteIds
+     * @return array<string, int>
+     */
+    public function openExposureMinorBySiteAndCurrency(array $siteIds): array
+    {
+        if ($siteIds === []) {
+            return [];
+        }
+
+        $totals = [];
+        $add = static function (string $siteId, string $currency, int $amount) use (&$totals): void {
+            $key = $siteId . '|' . $currency;
+            $totals[$key] = ($totals[$key] ?? 0) + $amount;
+        };
+
+        $pending = NetworkConversionLeg::query()->withoutGlobalScopes()
+            ->whereIn('site_id', $siteIds)
+            ->where('status', LegStatus::Pending->value)->whereNull('statement_id')
+            ->selectRaw('site_id, commission_currency AS currency, SUM(commission_minor) AS total_minor')
+            ->groupBy('site_id', 'commission_currency')
+            ->get();
+
+        foreach ($pending as $row) {
+            $add((string) $row->getAttribute('site_id'), (string) $row->getAttribute('currency'), (int) $row->getAttribute('total_minor'));
+        }
+
+        $posted = NetworkConversionLeg::query()->withoutGlobalScopes()
+            ->whereIn('site_id', $siteIds)
+            ->where('status', LegStatus::Posted->value)->whereNull('statement_id')
+            ->where(static fn ($query) => $query->whereNull('parent_leg_id')->orWhereNotNull('adjustment_sequence'))
+            ->selectRaw('site_id, commission_currency AS currency, SUM(COALESCE(statement_credit_commission_minor, commission_minor)) AS total_minor')
+            ->groupBy('site_id', 'commission_currency')
+            ->get();
+
+        foreach ($posted as $row) {
+            $add((string) $row->getAttribute('site_id'), (string) $row->getAttribute('currency'), (int) $row->getAttribute('total_minor'));
+        }
+
+        $statements = MerchantStatement::query()->withoutGlobalScopes()
+            ->whereIn('site_id', $siteIds)
+            ->whereIn('status', [SettlementStatus::Draft->value, SettlementStatus::Issued->value])
+            ->selectRaw('site_id, currency, SUM(GREATEST(0, commission_minor - COALESCE(received_minor, 0) - COALESCE(credit_applied_minor, 0))) AS total_minor')
+            ->groupBy('site_id', 'currency')
+            ->get();
+
+        foreach ($statements as $row) {
+            $add((string) $row->getAttribute('site_id'), (string) $row->getAttribute('currency'), (int) $row->getAttribute('total_minor'));
+        }
+
+        $reversals = NetworkConversionLeg::query()->withoutGlobalScopes()
+            ->whereIn('site_id', $siteIds)
+            ->where('status', LegStatus::Reversed->value)->whereNull('statement_id')
+            ->whereNotNull('parent_leg_id')->whereNull('adjustment_sequence')
+            ->selectRaw('site_id, commission_currency AS currency, SUM(statement_credit_commission_minor) AS total_minor')
+            ->groupBy('site_id', 'commission_currency')
+            ->get();
+
+        foreach ($reversals as $row) {
+            $add((string) $row->getAttribute('site_id'), (string) $row->getAttribute('currency'), (int) $row->getAttribute('total_minor'));
+        }
+
+        foreach ($totals as $key => $total) {
+            $totals[$key] = max(0, $total);
+        }
+
+        return $totals;
+    }
+
     public function openExposureMinor(string $siteId, string $currency): int
     {
         $pending = (int) NetworkConversionLeg::query()->withoutGlobalScopes()

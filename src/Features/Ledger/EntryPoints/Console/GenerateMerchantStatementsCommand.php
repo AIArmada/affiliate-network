@@ -12,6 +12,8 @@ use AIArmada\CommerceSupport\Support\OwnerScopeConfigFactory;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 final class GenerateMerchantStatementsCommand extends Command
@@ -95,11 +97,6 @@ final class GenerateMerchantStatementsCommand extends Command
                 $lastSiteId = (string) $group->site_id;
                 $lastCurrency = (string) $group->commission_currency;
                 $key = serialize([$group->owner_type, $group->owner_id]);
-
-                if ($ownerEnabled && ! array_key_exists($key, $owners)) {
-                    $owners[$key] = OwnerContext::fromTypeAndIdOrFail($group->owner_type, $group->owner_id);
-                }
-
                 $statementStart = $periodStart ?? CarbonImmutable::parse((string) $group->first_occurrence)
                     ->setTimezone($periodEnd->getTimezone())->startOfMonth();
 
@@ -113,13 +110,20 @@ final class GenerateMerchantStatementsCommand extends Command
 
                 try {
                     if ($ownerEnabled) {
+                        $owners[$key] ??= OwnerContext::fromTypeAndIdOrFail($group->owner_type, $group->owner_id);
                         OwnerContext::withOwner($owners[$key], $run);
                     } else {
                         $run();
                     }
 
                     $created++;
-                } catch (InvalidArgumentException) {
+                } catch (InvalidArgumentException | ModelNotFoundException $exception) {
+                    Log::warning('affiliate-network.statements.skipped', [
+                        'site_id' => $lastSiteId,
+                        'currency' => $lastCurrency,
+                        'message' => $exception->getMessage(),
+                    ]);
+
                     continue;
                 }
             }

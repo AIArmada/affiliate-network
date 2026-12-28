@@ -32,6 +32,10 @@ final class ProposeOfferAgreement
             throw ValidationException::withMessages(['actor_reference' => 'A proposing actor reference is required.']);
         }
 
+        if (mb_strlen($actorReference) > 255) {
+            throw ValidationException::withMessages(['actor_reference' => 'The proposing actor reference must not exceed 255 characters.']);
+        }
+
         if ($this->authorizer === null) {
             throw ValidationException::withMessages(['actor_reference' => 'Commercial agreement proposal authority is not configured.']);
         }

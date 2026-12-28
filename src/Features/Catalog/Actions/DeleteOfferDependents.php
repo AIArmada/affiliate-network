@@ -8,6 +8,7 @@ use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOffer;
 use AIArmada\AffiliateNetwork\Features\Catalog\Models\AffiliateOfferCreative;
 use AIArmada\AffiliateNetwork\Features\Enrollment\Api\EnrollmentApi;
+use AIArmada\CommerceSupport\Support\OwnerContext;
 use AIArmada\CommerceSupport\Support\OwnerScopeOverride;
 use Illuminate\Database\Connection;
 use LogicException;
@@ -29,9 +30,13 @@ final class DeleteOfferDependents
         }
 
         $connection->transaction(function () use ($offerId): void {
-            OwnerScopeOverride::withoutIncludeGlobal(static function () use ($offerId): void {
-                AffiliateOffer::query()->whereKey($offerId)->lockForUpdate()->firstOrFail();
-            });
+            if (OwnerContext::isExplicitGlobal()) {
+                AffiliateOffer::query()->withoutGlobalScopes()->whereKey($offerId)->lockForUpdate()->firstOrFail();
+            } else {
+                OwnerScopeOverride::withoutIncludeGlobal(static function () use ($offerId): void {
+                    AffiliateOffer::query()->whereKey($offerId)->lockForUpdate()->firstOrFail();
+                });
+            }
 
             AffiliateOfferCreative::query()
                 ->withoutGlobalScopes()

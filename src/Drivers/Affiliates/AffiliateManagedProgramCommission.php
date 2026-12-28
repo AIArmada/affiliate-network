@@ -40,9 +40,11 @@ final readonly class AffiliateManagedProgramCommission implements ManagedProgram
         }
     }
 
-    public function assertEligible(string $programId, ?string $ownerType, string | int | null $ownerId, string $affiliateId, ?string $currency, CarbonImmutable $occurredAt, int $connectionIdentity, string $siteId, string $offerId, string $operatorReference): ?string
+    public function assertEligible(string $programId, ?string $ownerType, string | int | null $ownerId, string $affiliateId, ?string $currency, CarbonImmutable $occurredAt, int $connectionIdentity, string $siteId, string $offerId, string $operatorReference, bool $lock = true): ?string
     {
-        $profile = $this->profiles->lock($affiliateId, $connectionIdentity);
+        $profile = $lock
+            ? $this->profiles->lock($affiliateId, $connectionIdentity)
+            : $this->profiles->find($affiliateId, $connectionIdentity);
 
         if ($profile === null || ! $profile->canBeAttributed) {
             throw new InvalidArgumentException('Managed promotion requires an attributable affiliate profile.');
@@ -52,7 +54,10 @@ final readonly class AffiliateManagedProgramCommission implements ManagedProgram
 
         if (OwnerScopeConfigFactory::fromConfig('affiliates.owner')->enabled && $ownerType !== null && $ownerId !== null
             && ($profile->reference->ownerType !== $ownerType || $profile->reference->ownerId !== (string) $ownerId)) {
-            $eligible = $this->participation->lockEligible($affiliateId, $programId, new ProgramParticipationScope($siteId, $offerId, $operatorReference), $occurredAt, $connectionIdentity);
+            $scope = new ProgramParticipationScope($siteId, $offerId, $operatorReference);
+            $eligible = $lock
+                ? $this->participation->lockEligible($affiliateId, $programId, $scope, $occurredAt, $connectionIdentity)
+                : $this->participation->eligible($affiliateId, $programId, $scope, $occurredAt);
 
             if ($eligible->programOwnerType !== $ownerType || $eligible->programOwnerId !== (string) $ownerId
                 || ($currency !== null && $eligible->terms->currency !== mb_strtoupper($currency))) {
@@ -62,12 +67,18 @@ final readonly class AffiliateManagedProgramCommission implements ManagedProgram
             return $eligible->grantId;
         }
 
-        $terms = $this->programs->commissionTerms($programId, $connectionIdentity, $occurredAt);
-        $membership = $this->memberships->lockForEligibility($affiliateId, $programId, $connectionIdentity);
+        $terms = $this->programs->commissionTerms($programId, $connectionIdentity, $occurredAt, $lock);
 
-        if (! $terms->active || ($currency !== null && $terms->currency !== mb_strtoupper($currency))
-            || $membership === null || ! $membership->active || $membership->approvedAt === null
-            || CarbonImmutable::parse($membership->approvedAt)->greaterThan($occurredAt)) {
+        if ($lock) {
+            $membership = $this->memberships->lockForEligibility($affiliateId, $programId, $connectionIdentity);
+
+            if (! $terms->active || ($currency !== null && $terms->currency !== mb_strtoupper($currency))
+                || $membership === null || ! $membership->active || $membership->approvedAt === null
+                || CarbonImmutable::parse($membership->approvedAt)->greaterThan($occurredAt)) {
+                throw new InvalidArgumentException('Managed promotion requires an active program, matching currency and approved membership.');
+            }
+        } elseif (! $terms->active || ($currency !== null && $terms->currency !== mb_strtoupper($currency))
+            || ! $this->memberships->isActiveAt($affiliateId, $programId, $occurredAt)) {
             throw new InvalidArgumentException('Managed promotion requires an active program, matching currency and approved membership.');
         }
 

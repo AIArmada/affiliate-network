@@ -13,11 +13,15 @@ final class EvaluateOfferRestrictions
     {
         $restrictions = $offer->restrictions ?? [];
 
-        if ($context->country !== null && $this->violates(
-            $context->country,
-            $restrictions['allowed_countries'] ?? null,
-            $restrictions['blocked_countries'] ?? null,
-        )) {
+        if ($context->country !== null) {
+            if ($this->violates(
+                $context->country,
+                $restrictions['allowed_countries'] ?? null,
+                $restrictions['blocked_countries'] ?? null,
+            )) {
+                return 'country_restricted';
+            }
+        } elseif ($this->normalizeList($restrictions['allowed_countries'] ?? null) !== []) {
             return 'country_restricted';
         }
 

@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Ledger\EntryPoints\Listeners;
 use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
 use AIArmada\AffiliateNetwork\Contracts\NotificationDispatcher;
 use AIArmada\AffiliateNetwork\Data\NotificationPayload;
+use AIArmada\AffiliateNetwork\Events\ConversionLocked;
 use AIArmada\AffiliateNetwork\Events\NetworkConversionRecorded;
 
 final class NotifyNetworkConversion
@@ -16,7 +17,7 @@ final class NotifyNetworkConversion
         private readonly NotificationDispatcher $dispatcher,
     ) {}
 
-    public function handle(NetworkConversionRecorded $event): void
+    public function handle(NetworkConversionRecorded | ConversionLocked $event): void
     {
         $leg = $event->leg;
 

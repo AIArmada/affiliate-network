@@ -17,6 +17,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 final class UpdateOffer
 {
@@ -118,6 +119,18 @@ final class UpdateOffer
                     'site_id' => 'Site is not accessible in the current owner scope.',
                 ]);
             }
+
+            if ($this->sites->findById($effectiveSiteId) === null) {
+                throw new RuntimeException('Site is not accessible in the current owner scope.');
+            }
+
+            if ($offer->links()->withoutGlobalScopes()->exists()
+                || $offer->coupons()->withoutGlobalScopes()->exists()
+                || $offer->legs()->withoutGlobalScopes()->exists()) {
+                throw ValidationException::withMessages([
+                    'site_id' => 'Cannot move an offer with existing links, coupons, or conversions.',
+                ]);
+            }
         }
 
         if (array_key_exists('category_id', $validated)
@@ -140,9 +153,12 @@ final class UpdateOffer
                 if ($this->resolveSource($validated['source']) === OfferSource::Mirrored) {
                     unset($validated['source_checksum']);
                 }
-            } elseif ($offer->source === OfferSource::Mirrored
+            }
+
+            if ($offer->source === OfferSource::Mirrored
                 && array_intersect(array_keys($validated), AffiliateOffer::rateBlockColumns()) !== []) {
                 $validated['source'] = OfferSource::Manual;
+                unset($validated['source_checksum']);
             }
         }
 

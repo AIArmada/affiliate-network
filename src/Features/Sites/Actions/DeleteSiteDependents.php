@@ -7,6 +7,7 @@ namespace AIArmada\AffiliateNetwork\Features\Sites\Actions;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
 use AIArmada\AffiliateNetwork\Features\Sites\Models\AffiliateSite;
 use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
+use AIArmada\CommerceSupport\Support\OwnerContext;
 use AIArmada\CommerceSupport\Support\OwnerScopeOverride;
 use Illuminate\Database\Connection;
 use LogicException;
@@ -23,9 +24,13 @@ final class DeleteSiteDependents
         }
 
         $connection->transaction(function () use ($siteId): void {
-            OwnerScopeOverride::withoutIncludeGlobal(static function () use ($siteId): void {
-                AffiliateSite::query()->whereKey($siteId)->lockForUpdate()->firstOrFail();
-            });
+            if (OwnerContext::isExplicitGlobal()) {
+                AffiliateSite::query()->withoutGlobalScopes()->whereKey($siteId)->lockForUpdate()->firstOrFail();
+            } else {
+                OwnerScopeOverride::withoutIncludeGlobal(static function () use ($siteId): void {
+                    AffiliateSite::query()->whereKey($siteId)->lockForUpdate()->firstOrFail();
+                });
+            }
 
             app(CatalogApi::class)->deleteOffersForSite($siteId);
         });

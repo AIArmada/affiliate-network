@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AIArmada\AffiliateNetwork\Features\Catalog\Actions;
 
 use AIArmada\AffiliateNetwork\Contracts\CatalogReader;
+use AIArmada\AffiliateNetwork\Data\OfferSource;
 use AIArmada\AffiliateNetwork\Data\OfferStatus;
 use AIArmada\AffiliateNetwork\Data\OfferVisibility;
 use AIArmada\AffiliateNetwork\Data\PayoutOperator;
@@ -21,6 +22,7 @@ use AIArmada\CommerceSupport\Support\OwnerContext;
 use AIArmada\CommerceSupport\Support\PublicHttpUrlGuard;
 use BackedEnum;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -55,7 +57,7 @@ final class SyncSiteOffers
     /**
      * @return array{programs: int, created: int, updated: int, skipped: int, locked: int, failed: int, archived: int, incomplete: bool, pages: int}
      */
-    public function sync(SiteRecord $site, string $programId): array
+    private function sync(SiteRecord $site, string $programId): array
     {
         $generation = $this->sites->beginSyncGeneration($site->id);
 
@@ -80,7 +82,7 @@ final class SyncSiteOffers
     /**
      * @return array{programs: int, created: int, updated: int, skipped: int, locked: int, failed: int, archived: int, incomplete: bool, pages: int}
      */
-    public function syncAll(SiteRecord $site): array
+    private function syncAll(SiteRecord $site): array
     {
         $generation = $this->sites->beginSyncGeneration($site->id);
         $total = ['programs' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0, 'locked' => 0, 'failed' => 0, 'archived' => 0, 'incomplete' => false, 'pages' => 0];
@@ -225,10 +227,17 @@ final class SyncSiteOffers
         if (! $total['incomplete'] && $total['failed'] === 0) {
             $source = $site->catalogUrl !== null && $site->catalogUrl !== '' ? 'remote' : 'local';
             $column = $source === 'local' ? 'managed_program_id' : 'external_program_id';
+            $opposing = $source === 'local' ? 'external_program_id' : 'managed_program_id';
+            $knownProgramIds = $programIds === [] ? ['00000000-0000-0000-0000-000000000000'] : $programIds;
             $obsolete = AffiliateOffer::query()
                 ->where('site_id', $site->id)
-                ->whereNotNull($column)
-                ->whereNotIn($column, $programIds === [] ? ['00000000-0000-0000-0000-000000000000'] : $programIds)
+                ->where('source', OfferSource::Mirrored)
+                ->where(function (Builder $query) use ($column, $opposing, $knownProgramIds): void {
+                    $query->whereNotNull($opposing)
+                        ->orWhere(function (Builder $current) use ($column, $knownProgramIds): void {
+                            $current->whereNotNull($column)->whereNotIn($column, $knownProgramIds);
+                        });
+                })
                 ->get()
                 ->all();
             $archiveResult = $this->archiveOffers($site, $obsolete, 'program_catalog_removed', $generation);

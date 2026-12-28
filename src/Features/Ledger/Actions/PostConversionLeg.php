@@ -679,11 +679,15 @@ final class PostConversionLeg
         ?int $siteDefaultDays,
         CarbonImmutable $occurredAt,
     ): array {
-        if ($status !== LegStatus::Posted) {
+        if (! in_array($status, [LegStatus::Posted, LegStatus::Pending], true)) {
             return [$status, null, null];
         }
 
         $lockingDays = $this->effectiveLockingDays($offer, $siteDefaultDays);
+
+        if ($status === LegStatus::Pending && $lockingDays <= 0) {
+            throw new InvalidArgumentException('Pending conversions require a positive locking window.');
+        }
 
         if ($lockingDays > 0) {
             return [LegStatus::Pending, $occurredAt->addDays($lockingDays), null];

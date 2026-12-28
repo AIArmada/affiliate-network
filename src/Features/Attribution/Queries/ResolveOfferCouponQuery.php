@@ -23,13 +23,14 @@ final class ResolveOfferCouponQuery
 
         $coupon = $this->findForSite($siteId, $code);
 
-        if (! $coupon instanceof AffiliateOfferCoupon || ! $coupon->isActiveAt($at) || ! $this->managedEligibility->allows($coupon->offer_id, $coupon->affiliate_id)) {
+        if (! $coupon instanceof AffiliateOfferCoupon || ! $coupon->isActiveAt($at) || ! $this->managedEligibility->allows($coupon->offer_id, $coupon->affiliate_id, at: $at)) {
             return null;
         }
 
         $offer = $this->catalog->findOfferUnscoped($coupon->offer_id);
 
-        if ($offer === null || ! $this->enrollments->allowsPromotionUnscoped($offer, $coupon->affiliate_id)
+        if ($offer === null || ! $this->catalog->wasOfferActiveAt($offer->id, $at)
+            || ! $this->enrollments->allowsPromotionUnscoped($offer, $coupon->affiliate_id)
             || $offer->managedProgramId !== $coupon->canonical_program_id || ($offer->managedProgramId !== null && ($coupon->canonical_promotion_code_id === null
             || ! $this->managedEligibility->allowsCoupon($offer->id, $coupon->affiliate_id, $coupon->canonical_promotion_code_id, $coupon->site_id, $coupon->code, $at)))) {
             return null;

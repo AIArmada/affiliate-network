@@ -11,6 +11,7 @@ use AIArmada\AffiliateNetwork\Platform\RelatedModelResolver;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 final class InviteAffiliateToOffer
 {
@@ -29,6 +30,10 @@ final class InviteAffiliateToOffer
         bool $autoApprove = true,
         array $metadata = [],
     ): AffiliateOfferInvitation {
+        if ($invitedBy !== null && mb_strlen($invitedBy) > 255) {
+            throw ValidationException::withMessages(['invited_by' => 'The inviting actor reference must not exceed 255 characters.']);
+        }
+
         if ($this->catalog->findOfferUnscoped($offerId) === null) {
             throw (new ModelNotFoundException)->setModel(
                 RelatedModelResolver::resolve('offer'),

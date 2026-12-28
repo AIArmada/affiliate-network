@@ -10,6 +10,7 @@ use AIArmada\AffiliateNetwork\Data\PayoutOperator;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\AttributionApi;
 use AIArmada\AffiliateNetwork\Features\Attribution\Api\OfferLinkRecord;
 use AIArmada\AffiliateNetwork\Features\Ledger\Models\NetworkConversionLeg;
+use Closure;
 use Illuminate\Support\Collection;
 
 final class LedgerReconciliationQuery
@@ -25,26 +26,98 @@ final class LedgerReconciliationQuery
     public function reconcileLink(string $linkId): array
     {
         $link = $this->attribution->findLinkByIdUnscoped($linkId);
-
-        /** @var Collection<int, NetworkConversionLeg> $legs */
-        $legs = NetworkConversionLeg::query()
-            ->withoutGlobalScopes()
-            ->where('link_id', $linkId)
-            ->get();
-
+        $linkCurrency = $link instanceof OfferLinkRecord && $link->currency !== null
+            ? mb_strtoupper($link->currency)
+            : null;
         $differences = [];
+        $feeDifferences = [];
+        $dualDifferences = [];
+        $payoutByCurrency = [];
+        $statusCounts = [];
+        $total = 0;
+        $expectedConversions = 0;
+        $expectedRevenue = 0;
+        $hasLedgerLegs = false;
 
-        $this->proveCounters($link, $legs, $differences);
-        $this->proveFeeLegs($legs, $differences);
+        $this->eachLegChunk($linkId, function (Collection $legs) use (
+            $linkCurrency,
+            &$feeDifferences,
+            &$dualDifferences,
+            &$payoutByCurrency,
+            &$statusCounts,
+            &$total,
+            &$expectedConversions,
+            &$expectedRevenue,
+            &$hasLedgerLegs,
+        ): void {
+            $total += $legs->count();
+            $expected = $this->expectedCounters($legs, $linkCurrency);
+            $expectedConversions += $expected['conversions'];
+            $expectedRevenue += $expected['revenue_minor'];
+            $this->proveFeeLegs($legs, $feeDifferences);
+            $dualLegs = [];
 
-        $ledgerLegs = $legs->where('payout_operator', PayoutOperator::AffiliateLedger);
-        if ($this->ledger !== null) {
-            $this->proveMerchantPostings($linkId, $ledgerLegs, $differences);
-        } elseif ($ledgerLegs->isNotEmpty()) {
-            $differences[] = 'Selected Affiliate ledger payout operator is unavailable.';
+            foreach ($legs as $leg) {
+                $status = $leg->status->value;
+                $statusCounts[$status] = ($statusCounts[$status] ?? 0) + 1;
+
+                if ($leg->payout_operator !== PayoutOperator::AffiliateLedger) {
+                    continue;
+                }
+
+                $hasLedgerLegs = true;
+
+                if ($leg->status !== LegStatus::Posted) {
+                    continue;
+                }
+
+                if ($leg->parent_leg_id === null) {
+                    $dualLegs[] = $leg;
+                }
+
+                if ($leg->parent_leg_id === null || $leg->adjustment_sequence !== null) {
+                    $currency = mb_strtoupper((string) $leg->commission_currency);
+                    $payoutByCurrency[$currency] ??= ['conversions' => 0, 'commission_minor' => 0];
+
+                    if ($leg->parent_leg_id === null) {
+                        $payoutByCurrency[$currency]['conversions']++;
+                    }
+
+                    $payoutByCurrency[$currency]['commission_minor'] += (int) $leg->payout_minor;
+                }
+            }
+
+            if ($dualLegs !== [] && $this->ledger !== null) {
+                $this->proveDualReporting($dualLegs, $dualDifferences);
+            }
+        });
+
+        if ($link instanceof OfferLinkRecord) {
+            if ($expectedConversions !== $link->conversions) {
+                $differences[] = sprintf(
+                    'conversion count differs: network %d vs legs %d',
+                    $link->conversions,
+                    $expectedConversions,
+                );
+            }
+
+            if ($expectedRevenue !== $link->revenue) {
+                $differences[] = sprintf(
+                    'revenue cache differs: network %d vs legs %d',
+                    $link->revenue,
+                    $expectedRevenue,
+                );
+            }
         }
 
-        $byStatus = $legs->countBy(fn (NetworkConversionLeg $leg): string => $leg->status->value);
+        $differences = [...$differences, ...$feeDifferences];
+
+        if ($this->ledger !== null) {
+            $this->proveMerchantPostings($linkId, $payoutByCurrency, $differences);
+            $differences = [...$differences, ...$dualDifferences];
+        } elseif ($hasLedgerLegs) {
+            $differences[] = 'Selected Affiliate ledger payout operator is unavailable.';
+        }
 
         return [
             'link_id' => $linkId,
@@ -55,11 +128,11 @@ final class LedgerReconciliationQuery
                 'currency' => $link instanceof OfferLinkRecord && $link->currency !== null ? mb_strtoupper($link->currency) : null,
             ],
             'legs' => [
-                'total' => $legs->count(),
-                'posted' => (int) $byStatus->get(LegStatus::Posted->value, 0),
-                'provisional' => (int) $byStatus->get(LegStatus::Provisional->value, 0),
-                'superseded' => (int) $byStatus->get(LegStatus::Superseded->value, 0),
-                'reversed' => (int) $byStatus->get(LegStatus::Reversed->value, 0),
+                'total' => $total,
+                'posted' => (int) ($statusCounts[LegStatus::Posted->value] ?? 0),
+                'provisional' => (int) ($statusCounts[LegStatus::Provisional->value] ?? 0),
+                'superseded' => (int) ($statusCounts[LegStatus::Superseded->value] ?? 0),
+                'reversed' => (int) ($statusCounts[LegStatus::Reversed->value] ?? 0),
             ],
             'differences' => $differences,
         ];
@@ -98,21 +171,56 @@ final class LedgerReconciliationQuery
      */
     public function computeCounters(string $linkId): array
     {
-        $legs = NetworkConversionLeg::query()
-            ->withoutGlobalScopes()
-            ->where('link_id', $linkId)
-            ->get();
-
         $link = $this->attribution->findLinkByIdUnscoped($linkId);
         $linkCurrency = $link instanceof OfferLinkRecord && $link->currency !== null
             ? mb_strtoupper($link->currency)
             : null;
+        $counters = ['conversions' => 0, 'revenue_minor' => 0];
 
-        $counters = $this->expectedCounters($legs, $linkCurrency);
+        $this->eachLegChunk($linkId, function (Collection $legs) use (&$counters, $linkCurrency): void {
+            $expected = $this->expectedCounters($legs, $linkCurrency);
+            $counters['conversions'] += $expected['conversions'];
+            $counters['revenue_minor'] += $expected['revenue_minor'];
+        });
 
         $this->attribution->setLinkCounters($linkId, $counters['conversions'], $counters['revenue_minor']);
 
         return $counters;
+    }
+
+    /**
+     * @param  Closure(Collection<int, NetworkConversionLeg>): void  $callback
+     */
+    private function eachLegChunk(string $linkId, Closure $callback): void
+    {
+        $lastId = null;
+
+        while (true) {
+            $query = NetworkConversionLeg::query()
+                ->withoutGlobalScopes()
+                ->where('link_id', $linkId)
+                ->orderBy('id')
+                ->limit(500);
+
+            if ($lastId !== null) {
+                $query->where('id', '>', $lastId);
+            }
+
+            /** @var Collection<int, NetworkConversionLeg> $legs */
+            $legs = $query->get();
+
+            if ($legs->isEmpty()) {
+                return;
+            }
+
+            $callback($legs);
+            $last = $legs->last();
+            $lastId = (string) $last->getKey();
+
+            if ($legs->count() < 500) {
+                return;
+            }
+        }
     }
 
     /**
@@ -151,36 +259,6 @@ final class LedgerReconciliationQuery
      * @param  Collection<int, NetworkConversionLeg>  $legs
      * @param  list<string>  $differences
      */
-    private function proveCounters(?OfferLinkRecord $link, Collection $legs, array &$differences): void
-    {
-        if (! $link instanceof OfferLinkRecord) {
-            return;
-        }
-
-        $linkCurrency = $link->currency !== null ? mb_strtoupper($link->currency) : null;
-        $expected = $this->expectedCounters($legs, $linkCurrency);
-
-        if ($expected['conversions'] !== $link->conversions) {
-            $differences[] = sprintf(
-                'conversion count differs: network %d vs legs %d',
-                $link->conversions,
-                $expected['conversions'],
-            );
-        }
-
-        if ($expected['revenue_minor'] !== $link->revenue) {
-            $differences[] = sprintf(
-                'revenue cache differs: network %d vs legs %d',
-                $link->revenue,
-                $expected['revenue_minor'],
-            );
-        }
-    }
-
-    /**
-     * @param  Collection<int, NetworkConversionLeg>  $legs
-     * @param  list<string>  $differences
-     */
     private function proveFeeLegs(Collection $legs, array &$differences): void
     {
         foreach ($legs as $leg) {
@@ -197,17 +275,16 @@ final class LedgerReconciliationQuery
     }
 
     /**
-     * @param  Collection<int, NetworkConversionLeg>  $legs
+     * @param  array<string, array{conversions: int, commission_minor: int}>  $payoutByCurrency
      * @param  list<string>  $differences
      */
-    private function proveMerchantPostings(string $linkId, Collection $legs, array &$differences): void
+    private function proveMerchantPostings(string $linkId, array $payoutByCurrency, array &$differences): void
     {
         if ($this->ledger === null) {
             return;
         }
 
         $rows = $this->ledger->rowsForLink($linkId);
-
         $byCurrency = [];
 
         foreach ($rows as $row) {
@@ -217,19 +294,6 @@ final class LedgerReconciliationQuery
                 $byCurrency[$currency]['conversions']++;
             }
             $byCurrency[$currency]['commission_minor'] += $row['commission_minor'];
-        }
-
-        $posted = $legs->where('status', LegStatus::Posted)->whereNull('parent_leg_id');
-        $payable = $legs->where('status', LegStatus::Posted)->filter(static fn (NetworkConversionLeg $leg): bool => $leg->parent_leg_id === null || $leg->adjustment_sequence !== null);
-        $payoutByCurrency = [];
-
-        foreach ($payable as $leg) {
-            $currency = mb_strtoupper((string) $leg->commission_currency);
-            $payoutByCurrency[$currency] ??= ['conversions' => 0, 'commission_minor' => 0];
-            if ($leg->parent_leg_id === null) {
-                $payoutByCurrency[$currency]['conversions']++;
-            }
-            $payoutByCurrency[$currency]['commission_minor'] += (int) $leg->payout_minor;
         }
 
         $currencies = array_values(array_unique([...array_keys($byCurrency), ...array_keys($payoutByCurrency)]));
@@ -251,21 +315,113 @@ final class LedgerReconciliationQuery
                 );
             }
         }
+    }
 
-        foreach ($posted as $leg) {
-            $postings = $this->ledger->postingsForExternalReference((string) $leg->external_reference);
+    /**
+     * @param  list<NetworkConversionLeg>  $postedLegs
+     * @param  list<string>  $differences
+     */
+    private function proveDualReporting(array $postedLegs, array &$differences): void
+    {
+        if ($this->ledger === null || $postedLegs === []) {
+            return;
+        }
+
+        $references = array_values(array_unique(array_map(
+            static fn (NetworkConversionLeg $leg): string => (string) $leg->external_reference,
+            $postedLegs,
+        )));
+        $postings = $this->postingsForReferences($references);
+
+        foreach ($postedLegs as $leg) {
+            $reference = (string) $leg->external_reference;
+            $legPostings = $postings[$reference] ?? [];
             $origins = array_unique(array_map(
                 static fn (array $row): string => (string) ($row['origin'] ?? '') . '|' . (string) ($row['source_ref'] ?? ''),
-                array_filter($postings, static fn (array $row): bool => $row['event_type'] === $leg->event_type && ($row['origin'] !== 'marketplace' || $row['source_scope'] === null || $row['source_scope'] === $leg->site_id)),
+                array_filter($legPostings, static fn (array $row): bool => $row['event_type'] === $leg->event_type && ($row['origin'] !== 'marketplace' || $row['source_scope'] === null || $row['source_scope'] === $leg->site_id)),
             ));
 
             if (count($origins) > 1) {
                 $differences[] = sprintf(
                     'dual reporting on %s: paid by %s',
-                    (string) $leg->external_reference,
+                    $reference,
                     implode(', ', $origins),
                 );
             }
         }
+    }
+
+    /**
+     * @param  list<string>  $references
+     * @return array<string, array<int, array{origin: string|null, source_scope: string|null, source_ref: string|null, commission_currency: string|null, commission_minor: int, event_type: string}>>
+     */
+    private function postingsForReferences(array $references): array
+    {
+        if ($this->ledger === null || $references === []) {
+            return [];
+        }
+
+        if (method_exists($this->ledger, 'postingsForExternalReferences')) {
+            $loader = Closure::fromCallable([$this->ledger, 'postingsForExternalReferences']);
+            $batch = $loader($references);
+
+            if (is_array($batch)) {
+                $grouped = [];
+
+                foreach ($references as $reference) {
+                    $grouped[$reference] = $this->normalizePostingRows($batch[$reference] ?? []);
+                }
+
+                return $grouped;
+            }
+        }
+
+        $grouped = [];
+
+        foreach ($references as $reference) {
+            $grouped[$reference] = $this->normalizePostingRows($this->ledger->postingsForExternalReference($reference));
+        }
+
+        return $grouped;
+    }
+
+    /**
+     * @return list<array{origin: string|null, source_scope: string|null, source_ref: string|null, commission_currency: string|null, commission_minor: int, event_type: string}>
+     */
+    private function normalizePostingRows(mixed $rows): array
+    {
+        if (! is_array($rows)) {
+            return [];
+        }
+
+        $normalized = [];
+
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $eventType = $row['event_type'] ?? null;
+
+            if (! is_string($eventType)) {
+                continue;
+            }
+
+            $origin = $row['origin'] ?? null;
+            $sourceScope = $row['source_scope'] ?? null;
+            $sourceRef = $row['source_ref'] ?? null;
+            $commissionCurrency = $row['commission_currency'] ?? null;
+
+            $normalized[] = [
+                'origin' => is_string($origin) ? $origin : null,
+                'source_scope' => is_string($sourceScope) ? $sourceScope : null,
+                'source_ref' => is_string($sourceRef) ? $sourceRef : null,
+                'commission_currency' => is_string($commissionCurrency) ? $commissionCurrency : null,
+                'commission_minor' => (int) ($row['commission_minor'] ?? 0),
+                'event_type' => $eventType,
+            ];
+        }
+
+        return $normalized;
     }
 }

@@ -112,8 +112,11 @@ final class OfferLinkGate implements FallbackRedirectGateInterface, LinkGateInte
         if (app()->bound('request')) {
             $request = request();
 
-            $country = $request->headers->get('CF-IPCountry')
-                ?? $request->headers->get('X-Country-Code');
+            if ($request->isFromTrustedProxy()) {
+                $country = $request->headers->get('CF-IPCountry')
+                    ?? $request->headers->get('X-Country-Code');
+            }
+
             $device = self::deviceFromUserAgent((string) $request->userAgent());
         }
 

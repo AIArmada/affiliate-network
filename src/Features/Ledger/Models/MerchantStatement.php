@@ -136,6 +136,10 @@ class MerchantStatement extends Model implements Auditable
         static::updating(function (self $statement): void {
             $previous = $statement->getOriginal('status');
 
+            if ($previous !== SettlementStatus::Draft && $statement->status === SettlementStatus::Draft) {
+                throw new LogicException('Issued merchant statements cannot be reverted to draft.');
+            }
+
             if ($previous !== SettlementStatus::Draft && $statement->isDirty(['owner_type', 'owner_id', 'site_id', 'statement_number', 'currency', 'period_start', 'period_end', 'leg_count', 'gross_revenue_minor', 'commission_minor', 'fee_minor', 'payout_minor', 'issued_at', 'due_at'])) {
                 throw new LogicException('Issued merchant statement terms are immutable.');
             }
