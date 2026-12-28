@@ -37,6 +37,17 @@ final readonly class EnqueueCreatorPostbacks
                 continue;
             }
 
+            $url = $this->resolveUrl($endpoint, $leg, $eventType);
+
+            if (mb_strlen($url) > 2048) {
+                logger()->warning('Skipping oversized creator postback URL.', [
+                    'endpoint_id' => $endpoint->getKey(),
+                    'leg_id' => $leg->id,
+                ]);
+
+                continue;
+            }
+
             $delivery = CreatorPostbackDelivery::query()->firstOrCreate(
                 [
                     'endpoint_id' => $endpoint->getKey(),
@@ -44,7 +55,7 @@ final readonly class EnqueueCreatorPostbacks
                     'event_type' => $eventType->value,
                 ],
                 [
-                    'resolved_url' => $this->resolveUrl($endpoint, $leg, $eventType),
+                    'resolved_url' => $url,
                     'status' => PostbackDeliveryStatus::Pending,
                     'attempts' => 0,
                 ],

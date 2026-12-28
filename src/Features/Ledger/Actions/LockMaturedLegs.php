@@ -87,7 +87,7 @@ final class LockMaturedLegs
 
             if ($postbacks !== null) {
                 try {
-                    $postbacks->redriveStuckDeliveries();
+                    OwnerContext::withOwner(null, fn () => $postbacks->redriveStuckDeliveries());
                 } catch (Throwable $exception) {
                     $failures[] = $exception;
                 }

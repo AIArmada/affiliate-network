@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Postbacks\Queries;
 
+use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
 use AIArmada\AffiliateNetwork\Data\NetworkLegSnapshot;
 use AIArmada\AffiliateNetwork\Data\PostbackDeliveryStatus;
 use AIArmada\AffiliateNetwork\Data\PostbackEventType;
@@ -17,11 +18,16 @@ use AIArmada\AffiliateNetwork\Features\Postbacks\Api\PostbacksApi;
 use AIArmada\AffiliateNetwork\Features\Postbacks\EntryPoints\Jobs\DeliverCreatorPostbackJob;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackDelivery;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackEndpoint;
+use AIArmada\CommerceSupport\Support\OwnerContext;
+use AIArmada\CommerceSupport\Support\OwnerScopeConfigFactory;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 
 final class EloquentPostbacksApi implements PostbacksApi
 {
+    public function __construct(private readonly AffiliateIdentityResolver $identities) {}
+
     public function configure(string $affiliateId, array $data): CreatorPostbackRecord
     {
         return app(ConfigureCreatorPostback::class)->execute($affiliateId, $data)->toRecord();
@@ -45,8 +51,11 @@ final class EloquentPostbacksApi implements PostbacksApi
         $connection->transaction(function () use ($deliveryId, $maxAttempts): void {
             $delivery = CreatorPostbackDelivery::query()->lockForUpdate()->whereKey($deliveryId)->first();
 
-            if ($delivery instanceof CreatorPostbackDelivery
-                && $delivery->status !== PostbackDeliveryStatus::Delivered
+            if (! $delivery instanceof CreatorPostbackDelivery || ! $this->canAccessDelivery($delivery)) {
+                throw new AuthorizationException;
+            }
+
+            if ($delivery->status !== PostbackDeliveryStatus::Delivered
                 && ! $delivery->lease_expires_at?->isFuture()
                 && (int) $delivery->attempts >= $maxAttempts) {
                 $delivery->forceFill([
@@ -77,6 +86,10 @@ final class EloquentPostbacksApi implements PostbacksApi
     {
         if (! config('affiliate-network.creator_postbacks.enabled', true)) {
             return 0;
+        }
+
+        if (OwnerScopeConfigFactory::fromConfig('affiliate-network.owner')->enabled && ! OwnerContext::isExplicitGlobal()) {
+            throw new AuthorizationException;
         }
 
         $queue = config('affiliate-network.creator_postbacks.queue');
@@ -132,6 +145,10 @@ final class EloquentPostbacksApi implements PostbacksApi
 
     public function endpointsFor(string $affiliateId, ?string $offerId, PostbackEventType $eventType): array
     {
+        if ($this->identities->findAccessible($affiliateId) === null) {
+            return [];
+        }
+
         $records = [];
 
         $endpoints = CreatorPostbackEndpoint::query()
@@ -161,7 +178,7 @@ final class EloquentPostbacksApi implements PostbacksApi
     {
         $delivery = CreatorPostbackDelivery::query()->whereKey($deliveryId)->first();
 
-        if (! $delivery instanceof CreatorPostbackDelivery) {
+        if (! $delivery instanceof CreatorPostbackDelivery || ! $this->canAccessDelivery($delivery)) {
             return null;
         }
 
@@ -171,5 +188,12 @@ final class EloquentPostbacksApi implements PostbacksApi
             'http_status' => $delivery->http_status,
             'attempts' => (int) $delivery->attempts,
         ];
+    }
+
+    private function canAccessDelivery(CreatorPostbackDelivery $delivery): bool
+    {
+        $endpoint = $delivery->endpoint()->first();
+
+        return $endpoint !== null && $this->identities->findAccessible($endpoint->affiliate_id) !== null;
     }
 }

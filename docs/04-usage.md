@@ -90,7 +90,9 @@ $rotated = app(RotateCatalogToken::class)->execute($site); // previous token die
 Supported verification methods are the container tag
 `SiteVerificationStrategy::class`: `dns`, `meta_tag`, `file`.
 
-Operator transitions:
+**Breaking change** — `UpdateSite` ignores `status`, `verification_method` and `verified_at`. Use the lifecycle actions below. Changing the domain rotates the verification token and clears verification. A suspended site remains suspended until reinstatement, then returns to pending if its domain changed.
+
+Operator transitions
 
 ```php
 use AIArmada\AffiliateNetwork\Features\Sites\Actions\RejectSite;
@@ -100,7 +102,7 @@ use AIArmada\AffiliateNetwork\Features\Sites\Actions\VerifySite;
 
 app(VerifySite::class)->execute($site, 'dns');   // pending -> verified
 app(SuspendSite::class)->execute($site);          // verified -> suspended
-app(ReinstateSite::class)->execute($site);        // suspended -> verified
+app(ReinstateSite::class)->execute($site);        // suspended -> verified or pending
 app(RejectSite::class)->execute($site);           // pending -> rejected
 ```
 
@@ -628,6 +630,10 @@ app(FulfillConversionLeg::class)->execute((string) $leg->getKey(), 'PAYOUT-REG-1
 ---
 
 ## 10. Outbound creator postbacks
+
+Manage endpoints and retry deliveries in the creator’s owner context. Inaccessible endpoints and delivery status are hidden. Writes for another owner throw `AuthorizationException`. In owner mode, the scheduler runs delivery recovery in explicit global context.
+
+Omitting `offer_id` or `is_active` on update preserves the existing value. Pass `offer_id` as `null` to subscribe to all offers. Keep the URL within 2,048 characters after token expansion. An oversized URL skips that endpoint and logs its identifier and the leg identifier. Other endpoints still receive the event.
 
 ```php
 use AIArmada\AffiliateNetwork\Features\Postbacks\Actions\ConfigureCreatorPostback;

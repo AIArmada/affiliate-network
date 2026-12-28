@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace AIArmada\AffiliateNetwork\Features\Postbacks\Actions;
 
+use AIArmada\AffiliateNetwork\Contracts\AffiliateIdentityResolver;
 use AIArmada\AffiliateNetwork\Data\PostbackEventType;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\CatalogApi;
 use AIArmada\AffiliateNetwork\Features\Catalog\Api\OfferRecord;
 use AIArmada\AffiliateNetwork\Features\Postbacks\Models\CreatorPostbackEndpoint;
 use AIArmada\AffiliateNetwork\Platform\AffiliateProfileGuard;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use RuntimeException;
@@ -16,6 +18,7 @@ use RuntimeException;
 final readonly class ConfigureCreatorPostback
 {
     public function __construct(
+        private AffiliateIdentityResolver $identities,
         private AffiliateProfileGuard $affiliateProfileGuard,
         private CatalogApi $catalog,
     ) {}
@@ -26,6 +29,10 @@ final readonly class ConfigureCreatorPostback
     public function execute(string $affiliateId, array $data, ?string $endpointId = null): CreatorPostbackEndpoint
     {
         Validator::make(['affiliate_id' => $affiliateId], ['affiliate_id' => ['required', 'string', 'max:255']])->validate();
+
+        if ($this->identities->findAccessible($affiliateId) === null) {
+            throw new AuthorizationException;
+        }
 
         $validated = Validator::make($data, [
             'offer_id' => ['nullable', 'string', 'max:36'],
@@ -65,11 +72,11 @@ final readonly class ConfigureCreatorPostback
                 : CreatorPostbackEndpoint::query()->whereKey($endpointId)->where('affiliate_id', $affiliateId)->lockForUpdate()->firstOrFail();
 
             $endpoint->fill([
-                'offer_id' => $offerId,
+                'offer_id' => array_key_exists('offer_id', $validated) ? $offerId : $endpoint->offer_id,
                 'url_template' => $urlTemplate,
                 'http_method' => mb_strtoupper((string) $validated['http_method']),
                 'events' => $events,
-                'is_active' => (bool) ($validated['is_active'] ?? true),
+                'is_active' => (bool) ($validated['is_active'] ?? $endpoint->is_active ?? true),
             ]);
 
             if (is_string($secret) && $secret !== '') {

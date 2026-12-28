@@ -6,7 +6,6 @@ namespace AIArmada\AffiliateNetwork\Features\Sites\Actions;
 
 use AIArmada\AffiliateNetwork\Data\SiteStatus;
 use AIArmada\AffiliateNetwork\Features\Sites\Models\AffiliateSite;
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -26,8 +25,7 @@ final class ReinstateSite
             }
 
             $site->update([
-                'status' => SiteStatus::Verified,
-                'verified_at' => $site->verified_at ?? CarbonImmutable::now(),
+                'status' => $site->verified_at === null ? SiteStatus::Pending : SiteStatus::Verified,
             ]);
 
             return $site->refresh();
